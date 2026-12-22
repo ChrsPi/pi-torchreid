@@ -131,7 +131,11 @@ def collect_env_info():
     """
     from torch.utils.collect_env import get_pretty_env_info
 
-    env_str = get_pretty_env_info()
+    try:
+        env_str = get_pretty_env_info()
+    except AttributeError as error:
+        # Older PyTorch versions fail in environments without pip, such as those made by uv.
+        env_str = f"PyTorch version: {torch.__version__} (details unavailable: {error})"
     env_str += f"\n        Pillow ({PIL.__version__})"
     return env_str
 

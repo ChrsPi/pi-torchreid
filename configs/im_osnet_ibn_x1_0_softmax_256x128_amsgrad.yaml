@@ -3,14 +3,13 @@ model:
   pretrained: True
 
 data:
-  type: 'image'
   sources: ['market1501']
-  targets: ['dukemtmcreid']
+  targets: ['msmt17']
   height: 256
   width: 128
   combineall: False
   transforms: ['RandomHorizontalFlip', 'ColorJitter']
-  save_dir: 'log/osnet_ibn_x1_0_market2duke_softmax'
+  save_dir: 'log/osnet_ibn_x1_0_market2msmt17_softmax'
 
 loss:
   name: 'softmax'

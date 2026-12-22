@@ -2,7 +2,7 @@ from collections.abc import Sequence
 
 import torch
 
-from pi_torchreid.data.datasets import init_image_dataset, init_video_dataset
+from pi_torchreid.data.datasets import init_image_dataset
 from pi_torchreid.data.sampler import build_train_sampler
 from pi_torchreid.data.transforms import build_transforms
 from pi_torchreid.utils import logger
@@ -77,7 +77,7 @@ class DataManager:
 
     def fetch_test_loaders(self, name: str) -> tuple[torch.utils.data.DataLoader, torch.utils.data.DataLoader]:
         """Returns query and gallery of a test dataset, each containing
-        tuples of (img_path(s), pid, camid).
+        tuples of (img_path, pid, camid).
 
         Args:
             name (str): dataset name.
@@ -106,7 +106,7 @@ class ImageDataManager(DataManager):
         k_tfm (int): number of times to apply augmentation to an image
             independently. If k_tfm > 1, the transform function will be
             applied k_tfm times to an image. This variable will only be
-            useful for training and is currently valid for image datasets only.
+            useful for training.
         norm_mean (list or None, optional): data mean. Default is None (use imagenet mean).
         norm_std (list or None, optional): data std. Default is None (use imagenet std).
         use_gpu (bool, optional): use gpu. Default is True.
@@ -153,8 +153,6 @@ class ImageDataManager(DataManager):
         # return train loader of target data
         train_loader_t = datamanager.train_loader_t
     """
-
-    data_type = "image"
 
     def __init__(
         self,
@@ -336,202 +334,5 @@ class ImageDataManager(DataManager):
         if load_train_targets:
             logger.info("  # target images   : %s (unlabeled)", len(trainset_t))
         logger.info("  target            : %s", self.targets)
-        logger.info("  *****************************************")
-        logger.info("")
-
-
-class VideoDataManager(DataManager):
-    r"""Video data manager.
-
-    Args:
-        root (str): root path to datasets.
-        sources (str or list): source dataset(s).
-        targets (str or list, optional): target dataset(s). If not given,
-            it equals to ``sources``.
-        height (int, optional): target image height. Default is 256.
-        width (int, optional): target image width. Default is 128.
-        transforms (str or list of str, optional): transformations applied to model training.
-            Default is 'RandomHorizontalFlip'.
-        norm_mean (list or None, optional): data mean. Default is None (use imagenet mean).
-        norm_std (list or None, optional): data std. Default is None (use imagenet std).
-        use_gpu (bool, optional): use gpu. Default is True.
-        split_id (int, optional): split id (*0-based*). Default is 0.
-        combineall (bool, optional): combine train, query and gallery in a dataset for
-            training. Default is False.
-        batch_size_train (int, optional): number of tracklets in a training batch. Default is 3.
-        batch_size_test (int, optional): number of tracklets in a test batch. Default is 3.
-        workers (int, optional): number of workers. Default is 4.
-        num_instances (int, optional): number of instances per identity in a batch.
-            Default is 4.
-        num_cams (int, optional): number of cameras to sample in a batch (when using
-            ``RandomDomainSampler``). Default is 1.
-        num_datasets (int, optional): number of datasets to sample in a batch (when
-            using ``RandomDatasetSampler``). Default is 1.
-        train_sampler (str, optional): sampler. Default is RandomSampler.
-        seq_len (int, optional): how many images to sample in a tracklet. Default is 15.
-        sample_method (str, optional): how to sample images in a tracklet. Default is "evenly".
-            Choices are ["evenly", "random", "all"]. "evenly" and "random" will sample ``seq_len``
-            images in a tracklet while "all" samples all images in a tracklet, where the batch size
-            needs to be set to 1.
-
-    Examples::
-
-        datamanager = pi_torchreid.data.VideoDataManager(
-            root='path/to/reid-data',
-            sources='mars',
-            height=256,
-            width=128,
-            batch_size_train=3,
-            batch_size_test=3,
-            seq_len=15,
-            sample_method='evenly'
-        )
-
-        # return train loader of source data
-        train_loader = datamanager.train_loader
-
-        # return test loader of target data
-        test_loader = datamanager.test_loader
-
-    .. note::
-        The current implementation only supports image-like training. Therefore, each image in a
-        sampled tracklet will undergo independent transformation functions. To achieve tracklet-aware
-        training, you need to modify the transformation functions for video reid such that each function
-        applies the same operation to all images in a tracklet to keep consistency.
-    """
-
-    data_type = "video"
-
-    def __init__(
-        self,
-        root: str = "",
-        sources: str | Sequence[str] | None = None,
-        targets: str | Sequence[str] | None = None,
-        height: int = 256,
-        width: int = 128,
-        transforms: str | Sequence[str] = "RandomHorizontalFlip",
-        norm_mean: Sequence[float] | None = None,
-        norm_std: Sequence[float] | None = None,
-        use_gpu: bool = True,
-        split_id: int = 0,
-        combineall: bool = False,
-        batch_size_train: int = 3,
-        batch_size_test: int = 3,
-        workers: int = 4,
-        num_instances: int = 4,
-        num_cams: int = 1,
-        num_datasets: int = 1,
-        train_sampler: str = "RandomSampler",
-        seq_len: int = 15,
-        sample_method: str = "evenly",
-        cfg: object | None = None,
-    ) -> None:
-        super().__init__(
-            sources=sources,
-            targets=targets,
-            height=height,
-            width=width,
-            transforms=transforms,
-            norm_mean=norm_mean,
-            norm_std=norm_std,
-            use_gpu=use_gpu,
-            cfg=cfg,
-        )
-
-        logger.info("=> Loading train (source) dataset")
-        trainset = []
-        for name in self.sources:
-            trainset_ = init_video_dataset(
-                name,
-                transform=self.transform_tr,
-                mode="train",
-                combineall=combineall,
-                root=root,
-                split_id=split_id,
-                seq_len=seq_len,
-                sample_method=sample_method,
-            )
-            trainset.append(trainset_)
-        trainset = sum(trainset)
-
-        self._num_train_pids = trainset.num_train_pids
-        self._num_train_cams = trainset.num_train_cams
-
-        train_sampler = build_train_sampler(
-            trainset.train,
-            train_sampler,
-            batch_size=batch_size_train,
-            num_instances=num_instances,
-            num_cams=num_cams,
-            num_datasets=num_datasets,
-        )
-
-        self.train_loader = torch.utils.data.DataLoader(
-            trainset,
-            sampler=train_sampler,
-            batch_size=batch_size_train,
-            shuffle=False,
-            num_workers=workers,
-            pin_memory=self.use_gpu,
-            drop_last=True,
-        )
-
-        logger.info("=> Loading test (target) dataset")
-        self.test_loader = {name: {"query": None, "gallery": None} for name in self.targets}
-        self.test_dataset = {name: {"query": None, "gallery": None} for name in self.targets}
-
-        for name in self.targets:
-            # build query loader
-            queryset = init_video_dataset(
-                name,
-                transform=self.transform_te,
-                mode="query",
-                combineall=combineall,
-                root=root,
-                split_id=split_id,
-                seq_len=seq_len,
-                sample_method=sample_method,
-            )
-            self.test_loader[name]["query"] = torch.utils.data.DataLoader(
-                queryset,
-                batch_size=batch_size_test,
-                shuffle=False,
-                num_workers=workers,
-                pin_memory=self.use_gpu,
-                drop_last=False,
-            )
-
-            # build gallery loader
-            galleryset = init_video_dataset(
-                name,
-                transform=self.transform_te,
-                mode="gallery",
-                combineall=combineall,
-                verbose=False,
-                root=root,
-                split_id=split_id,
-                seq_len=seq_len,
-                sample_method=sample_method,
-            )
-            self.test_loader[name]["gallery"] = torch.utils.data.DataLoader(
-                galleryset,
-                batch_size=batch_size_test,
-                shuffle=False,
-                num_workers=workers,
-                pin_memory=self.use_gpu,
-                drop_last=False,
-            )
-
-            self.test_dataset[name]["query"] = queryset.query
-            self.test_dataset[name]["gallery"] = galleryset.gallery
-
-        logger.info("")
-        logger.info("  **************** Summary ****************")
-        logger.info("  source             : %s", self.sources)
-        logger.info("  # source datasets  : %s", len(self.sources))
-        logger.info("  # source ids       : %s", self.num_train_pids)
-        logger.info("  # source tracklets : %s", len(trainset))
-        logger.info("  # source cameras   : %s", self.num_train_cams)
-        logger.info("  target             : %s", self.targets)
         logger.info("  *****************************************")
         logger.info("")

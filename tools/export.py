@@ -10,10 +10,6 @@ from pi_torchreid.utils.feature_extractor import FeatureExtractor
 
 __model_types = [
     "resnet50",
-    "mlfn",
-    "hacnn",
-    "mobilenetv2_x1_0",
-    "mobilenetv2_x1_4",
     "osnet_x1_0",
     "osnet_x0_75",
     "osnet_x0_5",
@@ -169,7 +165,7 @@ if __name__ == "__main__":
         "-p",
         "--weights",
         type=Path,
-        default="./mobilenetv2_x1_0_msmt17.pt",
+        default="./osnet_x1_0_msmt17.pt",
         help="Path to weights",
     )
     parser.add_argument(

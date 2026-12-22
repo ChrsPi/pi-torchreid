@@ -1,9 +1,12 @@
 import glob
 import os
 import os.path as osp
+import shutil
+import zipfile
 
 import gdown
 
+from pi_torchreid.utils import mkdir_if_missing
 from pi_torchreid.utils.logging_config import logger
 
 from ..dataset import ImageDataset
@@ -56,10 +59,18 @@ class University1652(ImageDataset):
         self.root = osp.abspath(osp.expanduser(root))
         self.dataset_dir = osp.join(self.root, self.dataset_dir)
         logger.info("%s", self.dataset_dir)
-        if not os.path.isdir(self.dataset_dir):
-            os.mkdir(self.dataset_dir)
-            gdown.download(self.dataset_url, self.dataset_dir + "data.zip", quiet=False)
-            os.system("unzip %s" % (self.dataset_dir + "data.zip"))
+        extracted = osp.join(self.dataset_dir, "University-Release")
+        if not osp.isdir(extracted):
+            mkdir_if_missing(self.dataset_dir)
+            archive = osp.join(self.dataset_dir, "University-Release.zip")
+            gdown.download(self.dataset_url, archive, quiet=False)
+            # Moved into place at the end, so that an interrupted extraction is repeated.
+            unfinished = osp.join(self.dataset_dir, "extracting")
+            shutil.rmtree(unfinished, ignore_errors=True)
+            with zipfile.ZipFile(archive) as zip_ref:
+                zip_ref.extractall(unfinished)
+            os.rename(osp.join(unfinished, "University-Release"), extracted)
+            shutil.rmtree(unfinished)
         self.train_dir = osp.join(self.dataset_dir, "University-Release/train/")
         self.query_dir = osp.join(self.dataset_dir, "University-Release/test/query_drone")
         self.gallery_dir = osp.join(self.dataset_dir, "University-Release/test/gallery_satellite")

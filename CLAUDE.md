@@ -61,10 +61,10 @@ uv run python scripts/main.py \
   --transforms RandomHorizontalFlip random_erase \
   --root $PATH_TO_DATA
 
-# Cross-domain: train on DukeMTMC, test on Market1501
+# Cross-domain: train on MSMT17, test on Market1501
 uv run python scripts/main.py \
   --config-file configs/im_osnet_x1_0_softmax_256x128_amsgrad.yaml \
-  -s dukemtmcreid -t market1501 \
+  -s msmt17 -t market1501 \
   --transforms RandomHorizontalFlip ColorJitter \
   --root $PATH_TO_DATA
 ```
@@ -99,13 +99,17 @@ uv run pytest -m "not slow"
 ```
 
 **Test suite structure:**
-- `tests/test_models.py` - Model building and forward pass tests (50+ models)
+- `tests/test_models.py` - Model building and forward pass tests for every model
 - `tests/test_losses.py` - Loss function tests (CrossEntropyLoss, TripletLoss)
 - `tests/test_metrics.py` - Evaluation metrics tests (evaluate_rank, accuracy, distance)
 - `tests/test_transforms.py` - Data augmentation transform tests
 - `tests/test_optim.py` - Optimizer and scheduler tests
 - `tests/test_utils.py` - Utility function tests (rerank, model complexity, etc.)
 - `tests/test_data.py` - Data loading and dataset tests
+- `tests/test_engine.py` - Engine, checkpoint and mixed precision tests
+- `tests/test_training_e2e.py` - Real train, evaluate, save and resume runs on a tiny generated dataset (slowest file)
+- `tests/test_feature_extractor.py` - Inference API tests
+- `tests/test_torchvision_v2_backend.py` - Augmentation backend tests
 - `tests/test_cython_rank.py` - Cython ranking speed and correctness tests
 - `tests/integration/` - Integration tests (Cython equivalence)
 
@@ -129,22 +133,19 @@ The repository uses GitHub Actions for automated testing and linting (see `.gith
 ### Core Package Structure (`pi_torchreid/`)
 
 - **`data/`** - Data loading and augmentation
-  - `datamanager.py`: `ImageDataManager` and `VideoDataManager` classes
+  - `datamanager.py`: `ImageDataManager` class
   - `sampler.py`: Custom samplers (`RandomIdentitySampler`, `RandomDomainSampler`, `RandomDatasetSampler`)
   - `data/transforms/__init__.py`: Augmentations (`RandomHorizontalFlip`, `random_erase`, `ColorJitter`, etc.)
-  - `datasets/image/`: 13+ image re-ID datasets (market1501, cuhk03, dukemtmcreid, msmt17, etc.)
-  - `datasets/video/`: 4 video re-ID datasets (mars, ilids, prid2011, dukemtmc-videoreid)
+  - `datasets/image/`: Image re-ID datasets (market1501, cuhk03, msmt17, etc.)
 
-- **`models/`** - 50+ model architectures
-  - `osnet.py`, `osnet_ain.py`: OSNet variants (state-of-the-art for re-ID)
-  - `resnet.py`, `senet.py`, `densenet.py`: ImageNet backbones
-  - `mobilenetv2.py`, `shufflenetv2.py`: Lightweight models
-  - `pcb.py`, `hacnn.py`, `mlfn.py`: Re-ID specific architectures
+- **`models/`** - Re-ID models. Existing torchreid weights for all of them must keep loading.
+  - `osnet.py`, `osnet_ain.py`: OSNet, OSNet-IBN and OSNet-AIN variants
+  - `resnet.py`, `resnet_ibn_a.py`, `resnet_ibn_b.py`: ResNet-50 baselines
+  - `pcb.py`: PCB with 4 or 6 parts
 
 - **`engine/`** - Training/evaluation logic
   - `engine.py`: Base `Engine` class with checkpoint saving, TensorBoard logging
   - `image/softmax.py`, `image/triplet.py`: Image-based training engines
-  - `video/softmax.py`, `video/triplet.py`: Video-based training engines
 
 - **`losses/`** - Loss functions
   - `cross_entropy_loss.py`: Softmax with optional label smoothing

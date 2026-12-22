@@ -1,8 +1,13 @@
 """Tests for data loading and datasets."""
 
+import io
+import zipfile
+
+from PIL import Image
 import pytest
 
-from pi_torchreid.data.datasets import Dataset, ImageDataset
+from pi_torchreid.data.datasets import Dataset, ImageDataset, init_image_dataset
+from pi_torchreid.data.datasets.image import university1652
 from pi_torchreid.data.sampler import build_train_sampler
 from tests.fixtures.mock_datasets import create_mock_image_dataset
 
@@ -105,6 +110,48 @@ class TestImageDataset:
     def test_image_dataset_inheritance(self):
         """Test that ImageDataset inherits from Dataset."""
         assert issubclass(ImageDataset, Dataset)
+
+
+def test_university1652_download_is_extracted_into_the_dataset_folder(tmp_path, monkeypatch):
+    """The download works from any directory, creates the root and can be repeated after a failure."""
+    monkeypatch.chdir(tmp_path)
+    root = tmp_path / "data" / "reid"
+
+    def failing_download(*_args, **_kwargs):
+        raise ConnectionError
+
+    monkeypatch.setattr(university1652.gdown, "download", failing_download)
+    with pytest.raises(ConnectionError):
+        init_image_dataset("university1652", root=str(root))
+
+    def download(_url, output, quiet):
+        image = io.BytesIO()
+        Image.new("RGB", (8, 8)).save(image, "JPEG")
+        with zipfile.ZipFile(output, "w") as archive:
+            for path in ("train/drone/0001", "test/query_drone/0002", "test/gallery_satellite/0002"):
+                archive.writestr(f"University-Release/{path}/image.jpg", image.getvalue())
+
+    monkeypatch.setattr(university1652.gdown, "download", download)
+    with monkeypatch.context() as interrupted:
+
+        def extract_one_file(archive, folder):
+            archive.extract(archive.namelist()[0], folder)
+            raise KeyboardInterrupt
+
+        interrupted.setattr(zipfile.ZipFile, "extractall", extract_one_file)
+        with pytest.raises(KeyboardInterrupt):
+            init_image_dataset("university1652", root=str(root))
+
+    dataset = init_image_dataset("university1652", root=str(root))
+
+    assert (len(dataset.train), len(dataset.query), len(dataset.gallery)) == (1, 1, 1)
+    assert [p.name for p in tmp_path.iterdir()] == ["data"]
+    assert [p.name for p in root.iterdir()] == ["university1652"]
+    assert not (root / "university1652" / "extracting").exists()
+
+    # The extracted copy is used from now on.
+    monkeypatch.setattr(university1652.gdown, "download", failing_download)
+    init_image_dataset("university1652", root=str(root))
 
 
 class TestSamplers:

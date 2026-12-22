@@ -19,9 +19,9 @@ class CrossEntropyLoss(nn.Module):
     :math:`\eps = 0`, the loss function reduces to the normal cross entropy.
 
     Args:
-        num_classes (int): number of classes.
+        num_classes (int): number of classes. Not used, :math:`K` is the width of the predictions.
         eps (float, optional): weight. Default is 0.1.
-        use_gpu (bool, optional): whether to use gpu devices. Default is True.
+        use_gpu (bool, optional): not used, the loss is computed on the device of its inputs.
         label_smooth (bool, optional): whether to apply label smoothing. Default is True.
     """
 
@@ -33,10 +33,7 @@ class CrossEntropyLoss(nn.Module):
         label_smooth: bool = True,
     ) -> None:
         super().__init__()
-        self.num_classes = num_classes
-        self.eps = eps if label_smooth else 0
-        self.use_gpu = use_gpu
-        self.logsoftmax = nn.LogSoftmax(dim=1)
+        self.eps = eps if label_smooth else 0.0
 
     def forward(self, inputs: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
         """
@@ -46,10 +43,6 @@ class CrossEntropyLoss(nn.Module):
             targets (torch.LongTensor): ground truth labels with shape (batch_size).
                 Each position contains the label index.
         """
-        log_probs = self.logsoftmax(inputs)
-        zeros = torch.zeros(log_probs.size())
-        targets = zeros.scatter_(1, targets.unsqueeze(1).detach().to("cpu"), 1)
-        if self.use_gpu:
-            targets = targets.to(inputs.device)
-        targets = (1 - self.eps) * targets + self.eps / self.num_classes
-        return (-targets * log_probs).mean(0).sum()
+        if inputs.dtype in (torch.float16, torch.bfloat16):
+            inputs = inputs.float()  # on CUDA, cross_entropy rounds log-probabilities to the input dtype
+        return nn.functional.cross_entropy(inputs, targets, label_smoothing=self.eps)

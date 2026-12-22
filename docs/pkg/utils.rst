@@ -1,7 +1,7 @@
 .. _pi_torchreid_utils:
 
 pi_torchreid.utils
-=================
+==================
 
 Average Meter
 --------------

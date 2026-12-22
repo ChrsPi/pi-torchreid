@@ -26,7 +26,6 @@ class DummyDataManager:
         self.num_train_cams = 1
         self.sources = ["dummy"]
         self.targets = ["dummy"]
-        self.data_type = "image"
         self.height = 8
         self.width = 4
         dataset = DummyDataset(num_samples=6, num_classes=num_classes)
@@ -109,6 +108,19 @@ def test_save_model(tmp_path):
     assert (save_dir / "model" / "model.pth.tar-1").exists()
 
 
+def test_save_model_unwraps_data_parallel(tmp_path):
+    """Checkpoints have the same keys whether or not the model was trained in DataParallel."""
+    model = nn.Linear(4, 2)
+    wrapped = nn.DataParallel(model)
+    engine = DummyEngine(DummyDataManager(), use_gpu=False)
+    engine.register_model("m", wrapped, torch.optim.SGD(model.parameters(), lr=0.1))
+
+    engine.save_model(epoch=0, rank1=0.1, save_dir=str(tmp_path))
+
+    saved = torch.load(tmp_path / "m" / "model.pth.tar-1", weights_only=True)
+    assert saved["state_dict"].keys() == {"weight", "bias"}
+
+
 def test_image_softmax_engine_forward_backward():
     datamanager = DummyDataManager(num_classes=3)
     model = DummySoftmaxModel(num_classes=3)
@@ -169,23 +181,3 @@ def test_image_triplet_engine_weight_combinations():
     summary = engine.forward_backward(batch)
     assert "loss_x" in summary
     assert "loss_t" not in summary
-
-
-def test_video_softmax_pooling():
-    datamanager = DummyDataManager(num_classes=3)
-    model = DummySoftmaxModel(num_classes=3)
-    optimizer = torch.optim.SGD(model.parameters(), lr=0.01)
-    scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=1)
-    engine = pi_torchreid.engine.VideoSoftmaxEngine(
-        datamanager,
-        model,
-        optimizer,
-        scheduler=scheduler,
-        use_gpu=False,
-        pooling_method="avg",
-    )
-
-    batch_size, seq_len = 2, 3
-    imgs = torch.randn(batch_size, seq_len, 3, 8, 4)
-    feats = engine.extract_features(imgs)
-    assert feats.shape == (batch_size, datamanager.num_train_pids)

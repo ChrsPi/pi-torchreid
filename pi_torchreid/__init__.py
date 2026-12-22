@@ -1,4 +1,10 @@
-from pi_torchreid import data, engine, losses, metrics, models, optim, utils
+from pi_torchreid import backbones, data, engine, heads, losses, metrics, models, optim, utils
+from pi_torchreid.backbones import Backbone
+from pi_torchreid.config import Config, load_config
+from pi_torchreid.model import ReIDModel, build_model, measure_features
+from pi_torchreid.preprocess import Preprocess
+from pi_torchreid.registry import BACKBONES, DATASETS, HEADS, LOSSES, TRAINERS, TRANSFORMS
+from pi_torchreid.types import BackboneOutput, Batch, FeatureInfo, ReIDOutput
 
 __version__ = "1.4.0"
 __author__ = "Kaiyang Zhou"
