@@ -4,6 +4,8 @@
 - When computing model size and FLOPs, only layers that are used at test time are considered (see `pi_torchreid.utils.compute_model_complexity`).
 - Asterisk (\*) means the model is trained from scratch.
 - `combineall=True` means all images in the dataset are used for model training.
+- DukeMTMC-reID was withdrawn by its authors and is no longer supported by this library. The published DukeMTMC-reID numbers are kept below for reference only.
+- `mlfn`, `hacnn` and `mobilenetv2_*` are no longer part of this library. Their published results are kept below for reference; use the original [torchreid](https://github.com/KaiyangZhou/deep-person-reid) to load those checkpoints.
 - Why not use heavy data augmentation like [random erasing](https://arxiv.org/abs/1708.04896) for model training? It's because heavy data augmentation might harm the cross-dataset generalization performance (see [this paper](https://arxiv.org/abs/1708.04896)).
 
 
@@ -12,10 +14,6 @@
 
 | Model | Download |
 | :--- | :---: |
-| shufflenet | [model](https://drive.google.com/file/d/1RFnYcHK1TM-yt3yLsNecaKCoFO4Yb6a-/view?usp=sharing) |
-| mobilenetv2_x1_0 | [model](https://drive.google.com/file/d/1K7_CZE_L_Tf-BRY6_vVm0G-0ZKjVWh3R/view?usp=sharing) |
-| mobilenetv2_x1_4 | [model](https://drive.google.com/file/d/10c0ToIGIVI0QZTx284nJe8QfSJl5bIta/view?usp=sharing) |
-| mlfn | [model](https://drive.google.com/file/d/1PP8Eygct5OF4YItYRfA3qypYY9xiqHuV/view?usp=sharing) |
 | osnet_x1_0 | [model](https://drive.google.com/file/d/1LaG1EJpHrxdAxKnSCJ_i0u-nbxSAeiFY/view?usp=sharing) |
 | osnet_x0_75 | [model](https://drive.google.com/file/d/1uwA9fElHOk3ZogwbeY5GkLI6QPTX70Hq/view?usp=sharing) |
 | osnet_x0_5 | [model](https://drive.google.com/file/d/16DGLbZukvVYgINws8u8deSaOqjybZ83i/view?usp=sharing) |

@@ -3,26 +3,23 @@ import os.path as osp
 import tarfile
 import zipfile
 
-import numpy as np
-import torch
-
 from pi_torchreid.utils import download_url, logger, mkdir_if_missing, read_image
 
 
 class Dataset:
     """An abstract class representing a Dataset.
 
-    This is the base class for ``ImageDataset`` and ``VideoDataset``.
+    This is the base class for ``ImageDataset``.
 
     Args:
-        train (list): contains tuples of (img_path(s), pid, camid).
-        query (list): contains tuples of (img_path(s), pid, camid).
-        gallery (list): contains tuples of (img_path(s), pid, camid).
+        train (list): contains tuples of (img_path, pid, camid).
+        query (list): contains tuples of (img_path, pid, camid).
+        gallery (list): contains tuples of (img_path, pid, camid).
         transform: transform function.
         k_tfm (int): number of times to apply augmentation to an image
             independently. If k_tfm > 1, the transform function will be
             applied k_tfm times to an image. This variable will only be
-            useful for training and is currently valid for image datasets only.
+            useful for training.
         mode (str): 'train', 'query' or 'gallery'.
         combineall (bool): combines train, query and gallery in a
             dataset for training.
@@ -42,8 +39,8 @@ class Dataset:
     def __init__(
         self, train, query, gallery, transform=None, k_tfm=1, mode="train", combineall=False, verbose=True, **kwargs
     ):
-        # extend 3-tuple (img_path(s), pid, camid) to
-        # 4-tuple (img_path(s), pid, camid, dsetid) by
+        # extend 3-tuple (img_path, pid, camid) to
+        # 4-tuple (img_path, pid, camid, dsetid) by
         # adding a dataset indicator "dsetid"
         if len(train[0]) == 3:
             train = [(*items, 0) for items in train]
@@ -103,28 +100,15 @@ class Dataset:
         #    if it was True for a specific dataset; setting it to True will
         #    create new IDs that should have already been included
         ###################################
-        if isinstance(train[0][0], str):
-            return ImageDataset(
-                train,
-                self.query,
-                self.gallery,
-                transform=self.transform,
-                mode=self.mode,
-                combineall=False,
-                verbose=False,
-            )
-        else:
-            return VideoDataset(
-                train,
-                self.query,
-                self.gallery,
-                transform=self.transform,
-                mode=self.mode,
-                combineall=False,
-                verbose=False,
-                seq_len=self.seq_len,
-                sample_method=self.sample_method,
-            )
+        return ImageDataset(
+            train,
+            self.query,
+            self.gallery,
+            transform=self.transform,
+            mode=self.mode,
+            combineall=False,
+            verbose=False,
+        )
 
     def __radd__(self, other):
         """Supports sum([dataset1, dataset2, dataset3])."""
@@ -136,7 +120,7 @@ class Dataset:
     def get_num_pids(self, data):
         """Returns the number of training person identities.
 
-        Each tuple in data contains (img_path(s), pid, camid, dsetid).
+        Each tuple in data contains (img_path, pid, camid, dsetid).
         """
         pids = set()
         for items in data:
@@ -147,7 +131,7 @@ class Dataset:
     def get_num_cams(self, data):
         """Returns the number of training cameras.
 
-        Each tuple in data contains (img_path(s), pid, camid, dsetid).
+        Each tuple in data contains (img_path, pid, camid, dsetid).
         """
         cams = set()
         for items in data:
@@ -158,7 +142,7 @@ class Dataset:
     def get_num_datasets(self, data):
         """Returns the number of datasets included.
 
-        Each tuple in data contains (img_path(s), pid, camid, dsetid).
+        Each tuple in data contains (img_path, pid, camid, dsetid).
         """
         dsets = set()
         for items in data:
@@ -268,7 +252,6 @@ class Dataset:
             f"  query    | {num_query_pids:5d} | {len(self.query):7d} | {num_query_cams:9d}\n"
             f"  gallery  | {num_gallery_pids:5d} | {len(self.gallery):7d} | {num_gallery_cams:9d}\n"
             "  ----------------------------------------\n"
-            "  items: images/tracklets for image/video dataset\n"
         )
 
         return msg
@@ -344,105 +327,3 @@ class ImageDataset(Dataset):
             num_gallery_cams,
         )
         logger.info("  ----------------------------------------")
-
-
-class VideoDataset(Dataset):
-    """A base class representing VideoDataset.
-
-    All other video datasets should subclass it.
-
-    ``__getitem__`` returns an image given index.
-    It will return ``imgs``, ``pid`` and ``camid``
-    where ``imgs`` has shape (seq_len, channel, height, width). As a result,
-    data in each batch has shape (batch_size, seq_len, channel, height, width).
-    """
-
-    def __init__(self, train, query, gallery, seq_len=15, sample_method="evenly", **kwargs):
-        super().__init__(train, query, gallery, **kwargs)
-        self.seq_len = seq_len
-        self.sample_method = sample_method
-
-        if self.transform is None:
-            raise RuntimeError("transform must not be None")
-
-    def __getitem__(self, index):
-        img_paths, pid, camid, dsetid = self.data[index]
-        num_imgs = len(img_paths)
-
-        if self.sample_method == "random":
-            # Randomly samples seq_len images from a tracklet of length num_imgs,
-            # if num_imgs is smaller than seq_len, then replicates images
-            indices = np.arange(num_imgs)
-            replace = not num_imgs >= self.seq_len
-            indices = np.random.choice(indices, size=self.seq_len, replace=replace)
-            # sort indices to keep temporal order (comment it to be order-agnostic)
-            indices = np.sort(indices)
-
-        elif self.sample_method == "evenly":
-            # Evenly samples seq_len images from a tracklet
-            if num_imgs >= self.seq_len:
-                num_imgs -= num_imgs % self.seq_len
-                indices = np.arange(0, num_imgs, num_imgs / self.seq_len)
-            else:
-                # if num_imgs is smaller than seq_len, simply replicate the last image
-                # until the seq_len requirement is satisfied
-                indices = np.arange(0, num_imgs)
-                num_pads = self.seq_len - num_imgs
-                indices = np.concatenate([indices, np.ones(num_pads).astype(np.int32) * (num_imgs - 1)])
-            if len(indices) != self.seq_len:
-                raise RuntimeError("Sampled indices do not match seq_len")
-
-        elif self.sample_method == "all":
-            # Samples all images in a tracklet. batch_size must be set to 1
-            indices = np.arange(num_imgs)
-
-        else:
-            raise ValueError(f"Unknown sample method: {self.sample_method}")
-
-        imgs = []
-        for index in indices:
-            img_path = img_paths[int(index)]
-            img = read_image(img_path)
-            if self.transform is not None:
-                img = self.transform(img)
-            img = img.unsqueeze(0)  # img must be torch.Tensor
-            imgs.append(img)
-        imgs = torch.cat(imgs, dim=0)
-
-        item = {"img": imgs, "pid": pid, "camid": camid, "dsetid": dsetid}
-
-        return item
-
-    def show_summary(self):
-        num_train_pids = self.get_num_pids(self.train)
-        num_train_cams = self.get_num_cams(self.train)
-
-        num_query_pids = self.get_num_pids(self.query)
-        num_query_cams = self.get_num_cams(self.query)
-
-        num_gallery_pids = self.get_num_pids(self.gallery)
-        num_gallery_cams = self.get_num_cams(self.gallery)
-
-        logger.info("=> Loaded %s", self.__class__.__name__)
-        logger.info("  -------------------------------------------")
-        logger.info("  subset   | # ids | # tracklets | # cameras")
-        logger.info("  -------------------------------------------")
-        logger.info(
-            "  train    | %5d | %11d | %9d",
-            num_train_pids,
-            len(self.train),
-            num_train_cams,
-        )
-        logger.info(
-            "  query    | %5d | %11d | %9d",
-            num_query_pids,
-            len(self.query),
-            num_query_cams,
-        )
-        logger.info(
-            "  gallery  | %5d | %11d | %9d",
-            num_gallery_pids,
-            len(self.gallery),
-            num_gallery_cams,
-        )
-        logger.info("  -------------------------------------------")

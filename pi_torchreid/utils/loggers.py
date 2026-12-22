@@ -84,7 +84,7 @@ class RankLogger:
         >>> # - epoch 20   rank1 70.0%
         >>> # - epoch 30   rank1 90.0%
         >>> # If there are multiple test datasets
-        >>> t = ['market1501', 'dukemtmcreid']
+        >>> t = ['market1501', 'msmt17']
         >>> ranklogger = RankLogger(s, t)
         >>> ranklogger.write(t[0], 10, 0.5)
         >>> ranklogger.write(t[0], 20, 0.7)
@@ -99,7 +99,7 @@ class RankLogger:
         >>> # - epoch 10   rank1 50.0%
         >>> # - epoch 20   rank1 70.0%
         >>> # - epoch 30   rank1 90.0%
-        >>> # dukemtmcreid (target)
+        >>> # msmt17 (target)
         >>> # - epoch 10   rank1 10.0%
         >>> # - epoch 20   rank1 20.0%
         >>> # - epoch 30   rank1 30.0%

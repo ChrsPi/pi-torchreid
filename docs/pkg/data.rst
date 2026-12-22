@@ -54,9 +54,6 @@ Image Datasets
 .. automodule:: pi_torchreid.data.datasets.image.cuhk03
     :members:
 
-.. automodule:: pi_torchreid.data.datasets.image.dukemtmcreid
-    :members:
-
 .. automodule:: pi_torchreid.data.datasets.image.msmt17
     :members:
 
@@ -76,20 +73,4 @@ Image Datasets
     :members:
 
 .. automodule:: pi_torchreid.data.datasets.image.prid
-    :members:
-
-
-Video Datasets
-------------------------------
-
-.. automodule:: pi_torchreid.data.datasets.video.mars
-    :members:
-
-.. automodule:: pi_torchreid.data.datasets.video.ilidsvid
-    :members:
-
-.. automodule:: pi_torchreid.data.datasets.video.prid2011
-    :members:
-
-.. automodule:: pi_torchreid.data.datasets.video.dukemtmcvidreid
     :members:

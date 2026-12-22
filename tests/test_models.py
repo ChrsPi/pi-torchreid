@@ -12,24 +12,23 @@ ALL_MODELS = list(models.__model_factory.keys())
 
 # Representative models for detailed testing
 REPRESENTATIVE_MODELS = [
-    "resnet18",
     "resnet50",
-    "resnet101",
+    "resnet50_fc512",
+    "resnet50_ibn_a",
+    "resnet50_ibn_b",
     "osnet_x1_0",
     "osnet_x0_75",
+    "osnet_ibn_x1_0",
     "osnet_ain_x1_0",
-    "mobilenetv2_x1_0",
-    "shufflenet_v2_x1_0",
+    "pcb_p4",
     "pcb_p6",
-    "hacnn",
-    "mudeep",
 ]
 
 # Models that support both softmax and triplet
 DUAL_LOSS_MODELS = [
     "resnet50",
     "osnet_x1_0",
-    "mobilenetv2_x1_0",
+    "osnet_ain_x1_0",
 ]
 
 
@@ -66,9 +65,7 @@ def _assert_output_dim_or_any_feature(model, output, num_classes):
     assert output.shape[1] > 0
 
 
-def _build_input(model_name, device, batch_size):
-    if model_name == "hacnn":
-        return torch.randn(batch_size, 3, 160, 64, device=device)
+def _build_input(device, batch_size):
     return torch.randn(batch_size, 3, 256, 128, device=device)
 
 
@@ -152,7 +149,7 @@ class TestModelForward:
         """Test forward pass for representative models with softmax loss."""
         model = _build_model(model_name, device, loss="softmax").eval()
         with torch.no_grad():
-            inputs = _build_input(model_name, device, dummy_batch["img"].shape[0])
+            inputs = _build_input(device, dummy_batch["img"].shape[0])
             out = model(inputs)
         if isinstance(out, tuple):
             out = out[0]
@@ -166,7 +163,7 @@ class TestModelForward:
         """Test forward pass for models with triplet loss."""
         model = _build_model(model_name, device, loss="triplet").eval()
         with torch.no_grad():
-            inputs = _build_input(model_name, device, dummy_batch["img"].shape[0])
+            inputs = _build_input(device, dummy_batch["img"].shape[0])
             outputs = model(inputs)
             if isinstance(outputs, tuple):
                 assert len(outputs) == 2
@@ -185,7 +182,7 @@ class TestModelForward:
     def test_model_forward_training_mode(self, model_name, dummy_batch, device):
         """Test forward pass in training mode."""
         model = _build_model(model_name, device, loss="softmax").train()
-        inputs = _build_input(model_name, device, dummy_batch["img"].shape[0])
+        inputs = _build_input(device, dummy_batch["img"].shape[0])
         out = model(inputs)
         if isinstance(out, list):
             assert len(out) > 0
@@ -206,7 +203,7 @@ class TestModelForward:
         try:
             model = _build_model(model_name, device, loss="softmax").eval()
             with torch.no_grad():
-                inputs = _build_input(model_name, device, dummy_batch["img"].shape[0])
+                inputs = _build_input(device, dummy_batch["img"].shape[0])
                 out = model(inputs)
             # Some models might return tuple, handle both cases
             if isinstance(out, tuple):
@@ -216,6 +213,27 @@ class TestModelForward:
             assert out.shape[0] == dummy_batch["img"].shape[0]
         except Exception as e:
             pytest.fail(f"Model {model_name} failed forward pass: {e}")
+
+    @pytest.mark.parametrize("loss", ["softmax", "triplet"])
+    @pytest.mark.parametrize("model_name", ALL_MODELS)
+    def test_model_output_contract(self, model_name, loss, device):
+        """Train mode returns logits (plus features for triplet); eval mode returns features only."""
+        model = _build_model(model_name, device, loss=loss)
+        inputs = _build_input(device, batch_size=2)
+
+        with torch.no_grad():
+            train_out = model.train()(inputs)
+            eval_out = model.eval()(inputs)
+
+        logits = train_out
+        if loss == "triplet":
+            logits, features = train_out
+            assert features.shape == eval_out.shape
+        # part-based models return one set of logits per part
+        for part in logits if isinstance(logits, list) else [logits]:
+            assert part.shape == (2, 10)
+        assert eval_out.ndim == 2
+        assert eval_out.shape[0] == 2
 
 
 class TestModelProperties:
@@ -295,7 +313,7 @@ class TestModelProperties:
                 use_gpu=False,
             ).eval()
             # Test forward pass to verify output shape
-            dummy_input = torch.randn(2, 3, 160, 64) if model_name == "hacnn" else torch.randn(2, 3, 256, 128)
+            dummy_input = torch.randn(2, 3, 256, 128)
             with torch.no_grad():
                 out = model(dummy_input)
                 if isinstance(out, tuple):

@@ -1,5 +1,7 @@
 """Tests for utility functions."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 import torch
@@ -13,7 +15,9 @@ from pi_torchreid.utils import (
     mkdir_if_missing,
     re_ranking,
     save_checkpoint,
+    visualize_ranked_results,
 )
+from tests.fixtures.mock_datasets import create_mock_image_dataset
 
 
 class _PickleOnlyPayload:
@@ -68,7 +72,7 @@ class TestModelComplexity:
 
     def test_compute_model_complexity_different_models(self):
         """Test with different models."""
-        for model_name in ["resnet18", "osnet_x1_0", "mobilenetv2_x1_0"]:
+        for model_name in ["resnet50_ibn_a", "osnet_x1_0", "pcb_p6"]:
             model = build_model(model_name, num_classes=10, loss="softmax", pretrained=False)
             num_params, flops = compute_model_complexity(model, (1, 3, 256, 128))
             assert num_params > 0
@@ -174,7 +178,7 @@ class TestCountNumParam:
 
     def test_count_num_param_different_models(self):
         """Test with different models."""
-        for model_name in ["resnet18", "osnet_x1_0", "mobilenetv2_x1_0"]:
+        for model_name in ["resnet50_ibn_a", "osnet_x1_0", "pcb_p6"]:
             model = build_model(model_name, num_classes=10, loss="softmax", pretrained=False)
             with pytest.warns(UserWarning, match="deprecated"):
                 num_params = count_num_param(model)
@@ -210,3 +214,19 @@ class TestTools:
         test_dir.mkdir()
         with pytest.warns(UserWarning, match="No file found"):
             assert check_isfile(str(test_dir)) is False
+
+
+class TestVisualizeRankedResults:
+    """Test visualize_ranked_results function."""
+
+    def test_writes_one_grid_per_query(self, tmp_path):
+        """Each query yields one image holding the query and its top-k gallery matches."""
+        _, query, gallery = create_mock_image_dataset(
+            num_train=1, num_query=2, num_gallery=6, num_pids=2, num_cams=2, root_dir=tmp_path / "data"
+        )
+        distmat = np.random.rand(len(query), len(gallery))
+
+        save_dir = tmp_path / "visrank"
+        visualize_ranked_results(distmat, (query, gallery), width=32, height=64, save_dir=str(save_dir), topk=3)
+
+        assert sorted(p.name for p in save_dir.iterdir()) == sorted(f"{Path(q[0]).stem}.jpg" for q in query)

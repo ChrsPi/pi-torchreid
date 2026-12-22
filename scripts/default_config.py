@@ -13,7 +13,6 @@ def get_default_config():
 
     # data
     cfg.data = CN()
-    cfg.data.type = "image"
     cfg.data.root = "reid-data"
     cfg.data.sources = ["market1501"]
     cfg.data.targets = ["market1501"]
@@ -97,12 +96,6 @@ def get_default_config():
     cfg.sampler.num_instances = 4  # number of instances per identity for RandomIdentitySampler
     cfg.sampler.num_cams = 1  # number of cameras to sample in a batch (for RandomDomainSampler)
     cfg.sampler.num_datasets = 1  # number of datasets to sample in a batch (for RandomDatasetSampler)
-
-    # video reid setting
-    cfg.video = CN()
-    cfg.video.seq_len = 15  # number of images to sample in a tracklet
-    cfg.video.sample_method = "evenly"  # how to sample images from a tracklet
-    cfg.video.pooling_method = "avg"  # how to pool features over a tracklet
 
     # train
     cfg.train = CN()
@@ -188,33 +181,6 @@ def imagedata_kwargs(cfg):
         "cuhk03_labeled": cfg.cuhk03.labeled_images,
         "cuhk03_classic_split": cfg.cuhk03.classic_split,
         "market1501_500k": cfg.market1501.use_500k_distractors,
-    }
-
-
-def videodata_kwargs(cfg):
-    return {
-        "root": cfg.data.root,
-        "sources": cfg.data.sources,
-        "targets": cfg.data.targets,
-        "height": cfg.data.height,
-        "width": cfg.data.width,
-        "transforms": cfg.data.transforms,
-        "norm_mean": cfg.data.norm_mean,
-        "norm_std": cfg.data.norm_std,
-        "use_gpu": cfg.use_gpu,
-        "split_id": cfg.data.split_id,
-        "combineall": cfg.data.combineall,
-        "batch_size_train": cfg.train.batch_size,
-        "batch_size_test": cfg.test.batch_size,
-        "workers": cfg.data.workers,
-        "num_instances": cfg.sampler.num_instances,
-        "num_cams": cfg.sampler.num_cams,
-        "num_datasets": cfg.sampler.num_datasets,
-        "train_sampler": cfg.sampler.train_sampler,
-        "cfg": cfg,
-        # video dataset specific
-        "seq_len": cfg.video.seq_len,
-        "sample_method": cfg.video.sample_method,
     }
 
 

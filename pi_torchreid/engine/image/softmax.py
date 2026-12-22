@@ -8,8 +8,7 @@ class ImageSoftmaxEngine(Engine):
     r"""Softmax-loss engine for image-reid.
 
     Args:
-        datamanager (DataManager): an instance of ``pi_torchreid.data.ImageDataManager``
-            or ``pi_torchreid.data.VideoDataManager``.
+        datamanager (DataManager): an instance of ``pi_torchreid.data.ImageDataManager``.
         model (nn.Module): model instance.
         optimizer (Optimizer): an Optimizer.
         scheduler (LRScheduler, optional): if None, no learning rate decay will be performed.

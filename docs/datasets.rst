@@ -19,7 +19,7 @@ Please refer to :ref:`torchreid_data` for details regarding the arguments.
 
 
 .. note::
-    You are suggested to use the provided names for dataset folders such as "market1501" for Market1501 and "dukemtmcreid" for DukeMTMC-reID when doing the manual setup, otherwise you need to modify the source code accordingly (i.e. the ``dataset_dir`` attribute).
+    You are suggested to use the provided names for dataset folders such as "market1501" for Market1501 and "cuhk03" for CUHK03 when doing the manual setup, otherwise you need to modify the source code accordingly (i.e. the ``dataset_dir`` attribute).
 
 .. note::
     Some download links provided by the original authors might not work. You can email `Kaiyang Zhou <https://kaiyangzhou.github.io/>`_ to reqeust new links. Please do provide your full name, institution, and purpose of using the data in the email (best use your work email address).
@@ -68,21 +68,6 @@ CUHK03 (``cuhk03``)
 .. note::
     The code will extract images in "cuhk-03.mat" and save them under "cuhk03/images_detected" and "cuhk03/images_labeled". Also, four json files will be automatically generated, i.e. "splits_classic_detected.json", "splits_classic_labeled.json", "splits_new_detected.json" and "splits_new_labeled.json". If the parent path of ``$REID`` is changed, these json files should be manually deleted. The code can automatically generate new json files to match the new path.
     
-
-DukeMTMC-reID :math:`^\dagger` (``dukemtmcreid``)
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-- Create a directory called "dukemtmc-reid" under ``$REID``.
-- Download "DukeMTMC-reID" from http://vision.cs.duke.edu/DukeMTMC/ and extract it under "dukemtmc-reid".
-- The data structure should look like
-
-.. code-block:: none
-    
-    dukemtmc-reid/
-        DukeMTMC-reID/
-            query/
-            bounding_box_train/
-            bounding_box_test/
-            ...
 
 MSMT17 (``msmt17``)
 ^^^^^^^^^^^^^^^^^^^^^
@@ -202,63 +187,3 @@ CUHKSYSU (``cuhksysu``)
     
     cuhksysu/
         cropped_images
-
-
-Video Datasets
---------------
-
-MARS (``mars``)
-^^^^^^^^^^^^^^^^^
-- Create "mars/" under ``$REID``.
-- Download the dataset from http://www.liangzheng.com.cn/Project/project_mars.html and place it in "mars/".
-- Extract "bbox_train.zip" and "bbox_test.zip".
-- Download the split metadata from https://github.com/liangzheng06/MARS-evaluation/tree/master/info and put "info/" in "mars/".
-- The data structure should end up with
-
-.. code-block:: none
-    
-    mars/
-        bbox_test/
-        bbox_train/
-        info/
-
-iLIDS-VID :math:`^\dagger` (``ilidsvid``)
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-- Create "ilids-vid" under ``$REID``.
-- Download the dataset from https://xiatian-zhu.github.io/downloads_qmul_iLIDS-VID_ReID_dataset.html to "ilids-vid".
-- Organize the data structure to match
-
-.. code-block:: none
-    
-    ilids-vid/
-        i-LIDS-VID/
-        train-test people splits/
-
-PRID2011 (``prid2011``)
-^^^^^^^^^^^^^^^^^^^^^^^^^
-- Create a directory named "prid2011" under ``$REID``.
-- Download the dataset from https://www.tugraz.at/institute/icg/research/team-bischof/lrs/downloads/PRID11/ and extract it under "prid2011".
-- Download the split created by *iLIDS-VID* from `this google drive <https://drive.google.com/open?id=1qw7SI7YdIgfHetIQO7LLW4SHpL_qkieT>`_ and put it under "prid2011/". Following the standard protocol, only 178 persons whose sequences are more than a threshold are used.
-- The data structure should end up with
-
-.. code-block:: none
-
-    prid2011/
-        splits_prid2011.json
-        prid_2011/
-            single_shot/
-            multi_shot/
-
-DukeMTMC-VideoReID :math:`^\dagger` (``dukemtmcvidreid``)
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-- Create "dukemtmc-vidreid" under ``$REID``.
-- Download "DukeMTMC-VideoReID" from http://vision.cs.duke.edu/DukeMTMC/ and unzip the file to "dukemtmc-vidreid/".
-- The data structure should look like
-
-.. code-block:: none
-    
-    dukemtmc-vidreid/
-        DukeMTMC-VideoReID/
-            train/
-            query/
-            gallery/

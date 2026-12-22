@@ -3,7 +3,6 @@ model:
   pretrained: True
 
 data:
-  type: 'image'
   sources: ['veri_carla']
   targets: ['veri_carla']
   height: 256

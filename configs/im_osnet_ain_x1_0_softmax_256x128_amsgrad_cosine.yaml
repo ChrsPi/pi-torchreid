@@ -3,9 +3,8 @@ model:
   pretrained: True
 
 data:
-  type: 'image'
   sources: ['market1501']
-  targets: ['market1501', 'dukemtmcreid']
+  targets: ['market1501', 'msmt17']
   height: 256
   width: 128
   combineall: False

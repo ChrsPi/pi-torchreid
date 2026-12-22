@@ -9,7 +9,6 @@ from default_config import (
     imagedata_kwargs,
     lr_scheduler_kwargs,
     optimizer_kwargs,
-    videodata_kwargs,
 )
 import torch
 import torch.nn as nn
@@ -28,65 +27,28 @@ from pi_torchreid.utils import (
 )
 
 
-def build_datamanager(cfg):
-    if cfg.data.type == "image":
-        return pi_torchreid.data.ImageDataManager(**imagedata_kwargs(cfg))
-    else:
-        return pi_torchreid.data.VideoDataManager(**videodata_kwargs(cfg))
-
-
 def build_engine(cfg, datamanager, model, optimizer, scheduler):
-    if cfg.data.type == "image":
-        if cfg.loss.name == "softmax":
-            engine = pi_torchreid.engine.ImageSoftmaxEngine(
-                datamanager,
-                model,
-                optimizer=optimizer,
-                scheduler=scheduler,
-                use_gpu=cfg.use_gpu,
-                label_smooth=cfg.loss.softmax.label_smooth,
-            )
+    if cfg.loss.name == "softmax":
+        return pi_torchreid.engine.ImageSoftmaxEngine(
+            datamanager,
+            model,
+            optimizer=optimizer,
+            scheduler=scheduler,
+            use_gpu=cfg.use_gpu,
+            label_smooth=cfg.loss.softmax.label_smooth,
+        )
 
-        else:
-            engine = pi_torchreid.engine.ImageTripletEngine(
-                datamanager,
-                model,
-                optimizer=optimizer,
-                margin=cfg.loss.triplet.margin,
-                weight_t=cfg.loss.triplet.weight_t,
-                weight_x=cfg.loss.triplet.weight_x,
-                scheduler=scheduler,
-                use_gpu=cfg.use_gpu,
-                label_smooth=cfg.loss.softmax.label_smooth,
-            )
-
-    else:
-        if cfg.loss.name == "softmax":
-            engine = pi_torchreid.engine.VideoSoftmaxEngine(
-                datamanager,
-                model,
-                optimizer=optimizer,
-                scheduler=scheduler,
-                use_gpu=cfg.use_gpu,
-                label_smooth=cfg.loss.softmax.label_smooth,
-                pooling_method=cfg.video.pooling_method,
-            )
-
-        else:
-            engine = pi_torchreid.engine.VideoTripletEngine(
-                datamanager,
-                model,
-                optimizer=optimizer,
-                margin=cfg.loss.triplet.margin,
-                weight_t=cfg.loss.triplet.weight_t,
-                weight_x=cfg.loss.triplet.weight_x,
-                scheduler=scheduler,
-                use_gpu=cfg.use_gpu,
-                label_smooth=cfg.loss.softmax.label_smooth,
-                pooling_method=cfg.video.pooling_method,
-            )
-
-    return engine
+    return pi_torchreid.engine.ImageTripletEngine(
+        datamanager,
+        model,
+        optimizer=optimizer,
+        margin=cfg.loss.triplet.margin,
+        weight_t=cfg.loss.triplet.weight_t,
+        weight_x=cfg.loss.triplet.weight_x,
+        scheduler=scheduler,
+        use_gpu=cfg.use_gpu,
+        label_smooth=cfg.loss.softmax.label_smooth,
+    )
 
 
 def reset_config(cfg, args):
@@ -139,7 +101,7 @@ def main():
     if cfg.use_gpu:
         torch.backends.cudnn.benchmark = True
 
-    datamanager = build_datamanager(cfg)
+    datamanager = pi_torchreid.data.ImageDataManager(**imagedata_kwargs(cfg))
 
     logger.info("Building model: %s", cfg.model.name)
     model = pi_torchreid.models.build_model(
@@ -166,7 +128,7 @@ def main():
             cfg.model.resume, model, optimizer=optimizer, scheduler=scheduler
         )
 
-    logger.info("Building %s-engine for %s-reid", cfg.loss.name, cfg.data.type)
+    logger.info("Building %s-engine", cfg.loss.name)
     engine = build_engine(cfg, datamanager, model, optimizer, scheduler)
     engine.run(**engine_run_kwargs(cfg))
 

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import os
-import warnings
 from pathlib import Path
+import warnings
 
 from setuptools import Extension, setup
 from setuptools.command.build_ext import build_ext
@@ -67,9 +67,7 @@ def build_rank_extension() -> list[Extension]:
         try:
             from Cython.Build import cythonize
         except ImportError as exc:
-            raise RuntimeError(
-                "PI_TORCHREID_USE_CYTHON=1 requires Cython in the build environment."
-            ) from exc
+            raise RuntimeError("PI_TORCHREID_USE_CYTHON=1 requires Cython in the build environment.") from exc
 
         return cythonize([extension], compiler_directives={"language_level": "3"})
 

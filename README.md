@@ -18,7 +18,6 @@ Torchreid is a library for deep-learning person re-identification, written in [P
 It features:
 
 - multi-GPU training
-- support both image- and video-reid
 - end-to-end training and evaluation
 - incredibly easy preparation of reid datasets
 - multi-dataset training
@@ -306,16 +305,16 @@ uv run python scripts/main.py \
 ```
 
 
-The config file sets Market1501 as the default dataset. If you wanna use DukeMTMC-reID, do
+The config file sets Market1501 as the default dataset. If you wanna use MSMT17, do
 
 ```bash
 uv run python scripts/main.py \
   --config-file configs/im_osnet_x1_0_softmax_256x128_amsgrad_cosine.yaml \
-  -s dukemtmcreid \
-  -t dukemtmcreid \
+  -s msmt17 \
+  -t msmt17 \
   --transforms RandomHorizontalFlip random_erase \
   --root $PATH_TO_DATA \
-  data.save_dir log/osnet_x1_0_dukemtmcreid_softmax_cosinelr
+  data.save_dir log/osnet_x1_0_msmt17_softmax_cosinelr
 ```
 
 The code will automatically (download and) load the ImageNet pretrained weights. After the training is done, the model will be saved as "log/osnet_x1_0_market1501_softmax_cosinelr/model.pth.tar-250". Under the same folder, you can find the [tensorboard](https://pytorch.org/docs/stable/tensorboard.html) file. To visualize the learning curves using tensorboard, you can run `tensorboard --logdir=log/osnet_x1_0_market1501_softmax_cosinelr` in the terminal and visit `http://localhost:6006/` in your web browser.
@@ -333,18 +332,18 @@ uv run python scripts/main.py \
 
 ### Cross-domain setting
 
-Suppose you wanna train OSNet on DukeMTMC-reID and test its performance on Market1501, you can do
+Suppose you wanna train OSNet on MSMT17 and test its performance on Market1501, you can do
 
 ```bash
 uv run python scripts/main.py \
   --config-file configs/im_osnet_x1_0_softmax_256x128_amsgrad.yaml \
-  -s dukemtmcreid \
+  -s msmt17 \
   -t market1501 \
   --transforms RandomHorizontalFlip ColorJitter \
   --root $PATH_TO_DATA
 ```
 
-Here we only test the cross-domain performance. However, if you also want to test the performance on the source dataset, i.e. DukeMTMC-reID, you can set `-t dukemtmcreid market1501`, which will evaluate the model on the two datasets separately.
+Here we only test the cross-domain performance. However, if you also want to test the performance on the source dataset, i.e. MSMT17, you can set `-t msmt17 market1501`, which will evaluate the model on the two datasets separately.
 
 Different from the same-domain setting, here we replace `random_erase` with `ColorJitter`. This can improve the generalization performance on the unseen target dataset.
 
@@ -388,7 +387,6 @@ extractor = FeatureExtractor(
 
 - [Market1501](https://www.cv-foundation.org/openaccess/content_iccv_2015/papers/Zheng_Scalable_Person_Re-Identification_ICCV_2015_paper.pdf)
 - [CUHK03](https://www.cv-foundation.org/openaccess/content_cvpr_2014/papers/Li_DeepReID_Deep_Filter_2014_CVPR_paper.pdf)
-- [DukeMTMC-reID](https://arxiv.org/abs/1701.07717)
 - [MSMT17](https://arxiv.org/abs/1711.08565)
 - [VIPeR](http://citeseerx.ist.psu.edu/viewdoc/download?doi=10.1.1.331.7285&rep=rep1&type=pdf)
 - [GRID](http://www.eecs.qmul.ac.uk/~txiang/publications/LoyXiangGong_cvpr_2009.pdf)
@@ -401,42 +399,17 @@ extractor = FeatureExtractor(
 
 - [University-1652](https://dl.acm.org/doi/abs/10.1145/3394171.3413896)
 
-### Video-reid datasets
-
-- [MARS](http://www.liangzheng.org/1320.pdf)
-- [iLIDS-VID](https://www.eecs.qmul.ac.uk/~sgg/papers/WangEtAl_ECCV14.pdf)
-- [PRID2011](https://pdfs.semanticscholar.org/4c1b/f0592be3e535faf256c95e27982db9b3d3d3.pdf)
-- [DukeMTMC-VideoReID](http://openaccess.thecvf.com/content_cvpr_2018/papers/Wu_Exploit_the_Unknown_CVPR_2018_paper.pdf)
-
 
 ## Models
 
-### ImageNet classification models
+### ResNet baselines
 
-- [ResNet](https://arxiv.org/abs/1512.03385)
-- [ResNeXt](https://arxiv.org/abs/1611.05431)
-- [SENet](https://arxiv.org/abs/1709.01507)
-- [DenseNet](https://arxiv.org/abs/1608.06993)
-- [Inception-ResNet-V2](https://arxiv.org/abs/1602.07261)
-- [Inception-V4](https://arxiv.org/abs/1602.07261)
-- [Xception](https://arxiv.org/abs/1610.02357)
-- [IBN-Net](https://arxiv.org/abs/1807.09441)
-
-### Lightweight models
-
-- [NASNet](https://arxiv.org/abs/1707.07012)
-- [MobileNetV2](https://arxiv.org/abs/1801.04381)
-- [ShuffleNet](https://arxiv.org/abs/1707.01083)
-- [ShuffleNetV2](https://arxiv.org/abs/1807.11164)
-- [SqueezeNet](https://arxiv.org/abs/1602.07360)
+- [ResNet-50](https://arxiv.org/abs/1512.03385) (`resnet50`, `resnet50_fc512`)
+- [IBN-Net](https://arxiv.org/abs/1807.09441) (`resnet50_ibn_a`, `resnet50_ibn_b`)
 
 ### ReID-specific models
 
-- [MuDeep](https://arxiv.org/abs/1709.05165)
-- [ResNet-mid](https://arxiv.org/abs/1711.08106)
-- [HACNN](https://arxiv.org/abs/1802.08122)
 - [PCB](https://arxiv.org/abs/1711.09349)
-- [MLFN](https://arxiv.org/abs/1803.09132)
 - [OSNet](https://arxiv.org/abs/1905.00953)
 - [OSNet-AIN](https://arxiv.org/abs/1910.06827)
 

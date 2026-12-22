@@ -18,7 +18,7 @@ class RandomIdentitySampler(Sampler):
     """Randomly samples N identities each with K instances.
 
     Args:
-        data_source (list): contains tuples of (img_path(s), pid, camid, dsetid).
+        data_source (list): contains tuples of (img_path, pid, camid, dsetid).
         batch_size (int): batch size.
         num_instances (int): number of instances per identity in a batch.
     """
@@ -91,7 +91,7 @@ class RandomDomainSampler(Sampler):
     2. From each camera, randomly sample K images.
 
     Args:
-        data_source (list): contains tuples of (img_path(s), pid, camid, dsetid).
+        data_source (list): contains tuples of (img_path, pid, camid, dsetid).
         batch_size (int): batch size.
         n_domain (int): number of cameras to sample in a batch.
     """
@@ -151,7 +151,7 @@ class RandomDatasetSampler(Sampler):
     2. From each dataset, randomly sample K images.
 
     Args:
-        data_source (list): contains tuples of (img_path(s), pid, camid, dsetid).
+        data_source (list): contains tuples of (img_path, pid, camid, dsetid).
         batch_size (int): batch size.
         n_dataset (int): number of datasets to sample in a batch.
     """
@@ -209,7 +209,7 @@ def build_train_sampler(
     """Builds a training sampler.
 
     Args:
-        data_source (list): contains tuples of (img_path(s), pid, camid).
+        data_source (list): contains tuples of (img_path, pid, camid).
         train_sampler (str): sampler name (default: ``RandomSampler``).
         batch_size (int, optional): batch size. Default is 32.
         num_instances (int, optional): number of instances per identity in a

@@ -25,11 +25,10 @@ from pi_torchreid.utils import (
 
 
 class Engine:
-    r"""A generic base Engine class for both image- and video-reid.
+    r"""A generic base Engine class for image-reid.
 
     Args:
-        datamanager (DataManager): an instance of ``pi_torchreid.data.ImageDataManager``
-            or ``pi_torchreid.data.VideoDataManager``.
+        datamanager (DataManager): an instance of ``pi_torchreid.data.ImageDataManager``.
         use_gpu (bool, optional): use gpu. Default is True.
     """
 
@@ -308,8 +307,7 @@ class Engine:
 
         .. note::
 
-            The test pipeline implemented in this function suits both image- and
-            video-reid. In general, a subclass of Engine only needs to re-implement
+            In general, a subclass of Engine only needs to re-implement
             ``extract_features()`` and ``parse_data_for_eval()`` (most of the time),
             but not a must. Please refer to the source code for more details.
         """
@@ -420,7 +418,6 @@ class Engine:
             visualize_ranked_results(
                 distmat,
                 self.datamanager.fetch_test_loaders(dataset_name),
-                self.datamanager.data_type,
                 width=self.datamanager.width,
                 height=self.datamanager.height,
                 save_dir=osp.join(save_dir, "visrank_" + dataset_name),

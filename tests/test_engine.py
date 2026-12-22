@@ -26,7 +26,6 @@ class DummyDataManager:
         self.num_train_cams = 1
         self.sources = ["dummy"]
         self.targets = ["dummy"]
-        self.data_type = "image"
         self.height = 8
         self.width = 4
         dataset = DummyDataset(num_samples=6, num_classes=num_classes)
@@ -169,23 +168,3 @@ def test_image_triplet_engine_weight_combinations():
     summary = engine.forward_backward(batch)
     assert "loss_x" in summary
     assert "loss_t" not in summary
-
-
-def test_video_softmax_pooling():
-    datamanager = DummyDataManager(num_classes=3)
-    model = DummySoftmaxModel(num_classes=3)
-    optimizer = torch.optim.SGD(model.parameters(), lr=0.01)
-    scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=1)
-    engine = pi_torchreid.engine.VideoSoftmaxEngine(
-        datamanager,
-        model,
-        optimizer,
-        scheduler=scheduler,
-        use_gpu=False,
-        pooling_method="avg",
-    )
-
-    batch_size, seq_len = 2, 3
-    imgs = torch.randn(batch_size, seq_len, 3, 8, 4)
-    feats = engine.extract_features(imgs)
-    assert feats.shape == (batch_size, datamanager.num_train_pids)
