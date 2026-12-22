@@ -1,7 +1,7 @@
 .. _pi_torchreid_optim:
 
 pi_torchreid.optim
-=================
+==================
 
 
 Optimizer

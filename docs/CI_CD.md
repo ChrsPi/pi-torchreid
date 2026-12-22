@@ -6,55 +6,33 @@ This document describes the GitHub Actions workflows for automated testing and l
 
 ### `ci.yml` - Continuous Integration
 
-Runs on every push and pull request to `main` and `develop` branches.
+Runs on pushes to `main` and on pull requests that target `main`.
 
-**Jobs:**
-1. **Lint** - Runs ruff for code quality checks
-   - Checks code style and formatting
-   - Validates that code follows project standards
-   - Runs on Python 3.11
+**Jobs** (they run in parallel):
+1. **Lint** - `ruff check` and `ruff format --check`, on Python 3.12
+2. **Test** - the full pytest suite on Python 3.10, 3.11 and 3.12, and on Python 3.10 with the oldest PyTorch and torchvision that `pyproject.toml` allows
+3. **Package** - builds the sdist and wheel with and without the Cython extension, installs each wheel into a clean environment outside the checkout and imports it
 
-2. **Test** - Runs the full test suite
-   - Tests on Python 3.10, 3.11, and 3.12
-   - Uses pytest to run all tests
-   - Uploads coverage reports as artifacts (if generated)
+All jobs install with `uv`. Lint and test use `uv sync --locked`, so they fail if `uv.lock` does not match `pyproject.toml`; run `uv lock` after changing dependencies. The package job installs the newest compatible dependencies, with the CPU build of PyTorch.
 
-## Workflow Features
-
-- **Fast feedback**: Linting and testing run in parallel
-- **Multi-version testing**: Ensures compatibility across Python 3.10-3.12
-- **uv integration**: Uses `uv` for fast dependency management
-- **Artifact uploads**: Coverage reports are saved for later analysis
+The Cython extension is not built in the test job, so the tests that compare it with the Python ranking are skipped there. CI does not build the Docker image or run GPU tests.
 
 ## Status Badges
 
-You can add status badges to your README.md:
-
 ```markdown
-![CI](https://github.com/YOUR_USERNAME/pi-torchreid/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/ChrsPi/pi-torchreid/actions/workflows/ci.yml/badge.svg)
 ```
-
-Replace `YOUR_USERNAME` with your GitHub username.
-
-## GitHub Free Tier
-
-This setup is optimized for GitHub's free tier:
-- ✅ Public repositories have **unlimited** GitHub Actions minutes
-- ✅ Workflows run on `ubuntu-latest` (most cost-effective)
-- ✅ Jobs run in parallel for faster feedback
-- ✅ Uses matrix strategy to test multiple Python versions efficiently
 
 ## Local Testing
 
-You can test the workflows locally using [act](https://github.com/nektos/act):
+The same checks can be run without GitHub:
 
 ```bash
-# Install act
-curl https://raw.githubusercontent.com/nektos/act/master/install.sh | sudo bash
-
-# Run the CI workflow
-act -j lint
-act -j test
+uv sync --locked --extra dev
+uv run ruff check .
+uv run ruff format --check .
+uv run pytest
+uv build --out-dir /tmp/pi-torchreid-dist
 ```
 
 ## Code Review

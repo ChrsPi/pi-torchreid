@@ -114,7 +114,7 @@ Easy. Just give whatever datasets (keys) you want to the ``sources`` argument wh
         sources=['market1501', 'cuhk03', 'msmt17'],
         height=256,
         width=128,
-        batch_size=32
+        batch_size_train=32
     )
 
 In this example, the target datasets are Market1501, CUHK03 and MSMT17 as the ``targets`` argument is not specified. Please refer to ``Engine.test()`` in :ref:`torchreid_engine` for details regarding how evaluation is performed.
@@ -132,7 +132,7 @@ Easy. Just give whatever datasets (keys) you want to the argument ``targets``, l
         targets='msmt17', # or targets='cuhk03' or targets=['msmt17', 'cuhk03']
         height=256,
         width=128,
-        batch_size=32
+        batch_size_train=32
     )
 
 
@@ -147,7 +147,7 @@ This can be easily done by setting ``combineall=True`` when instantiating a data
         sources='market1501',
         height=256,
         width=128,
-        batch_size=32,
+        batch_size_train=32,
         market1501_500k=False,
         combineall=True # it's me, here
     )
@@ -256,7 +256,7 @@ To understand where the CNN focuses on to extract features for ReID, you can vis
 
 .. code-block:: shell
     
-    python tools/visualize_actmap.py \
+    uv run python tools/visualize_actmap.py \
     --root $DATA/reid \
     -d market1501 \
     -m osnet_x1_0 \
@@ -280,12 +280,6 @@ Use your own dataset
 
 .. code-block:: python
     
-    from __future__ import absolute_import
-    from __future__ import print_function
-    from __future__ import division
-
-    import sys
-    import os
     import os.path as osp
 
     from pi_torchreid.data import ImageDataset
@@ -316,7 +310,7 @@ Use your own dataset
             query = ...
             gallery = ...
 
-            super(NewDataset, self).__init__(train, query, gallery, **kwargs)
+            super().__init__(train, query, gallery, **kwargs)
 
 
 2. Register your dataset.

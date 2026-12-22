@@ -11,7 +11,7 @@ Please refer to :ref:`torchreid_data` for details regarding the arguments.
 
 
 .. note::
-    Dataset with a :math:`\dagger` symbol means that the process is automated, so you can directly call the dataset in ``DataManager`` (which automatically downloads the dataset and organizes the data structure). However, we also provide a way below to help the manual setup in case the automation fails.
+    Datasets marked with :math:`\dagger` are downloaded by the library when their folder does not exist yet. This only works while the original server is up, see the table below. If a download fails, it leaves an empty folder behind, which stops further attempts (except for University-1652); put the files there by hand.
 
 
 .. note::
@@ -21,8 +21,25 @@ Please refer to :ref:`torchreid_data` for details regarding the arguments.
 .. note::
     You are suggested to use the provided names for dataset folders such as "market1501" for Market1501 and "cuhk03" for CUHK03 when doing the manual setup, otherwise you need to modify the source code accordingly (i.e. the ``dataset_dir`` attribute).
 
-.. note::
-    Some download links provided by the original authors might not work. You can email `Kaiyang Zhou <https://kaiyangzhou.github.io/>`_ to reqeust new links. Please do provide your full name, institution, and purpose of using the data in the email (best use your work email address).
+The library does not host or mirror any dataset. The links below point to the original sources and were checked in December 2026. Several no longer work, and we do not know of an official replacement for those. If you get a copy from somewhere else, check its license, and compare the number of identities and images that the library prints with the *Dataset statistics* in the class documentation (:ref:`torchreid_data`).
+
+====================  ==========  ========================================================
+Dataset               Automatic   Original source, December 2026
+====================  ==========  ========================================================
+Market1501            fails       Gone: server does not answer, project domain is parked
+CUHK01, 02, 03        no          Page answered "no access from here"
+MSMT17                no          By e-mail, with a signed agreement
+VIPeR                 fails       Server certificate cannot be verified
+GRID                  works       Available
+SenseReID             no          Google Drive, asks for a Google sign-in
+QMUL-iLIDS            fails       Gone: file not found
+PRID                  no          Page available
+CUHKSYSU              no          Google Drive copy available
+University-1652       works       Google Drive copy available (8.6 GB)
+VeRi-CARLA            no          Page available
+====================  ==========  ========================================================
+
+"Works" means that the server offered the file. The archives were not downloaded in full.
 
 .. contents::
    :local:
@@ -34,7 +51,7 @@ Image Datasets
 Market1501 :math:`^\dagger` (``market1501``)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 - Create a directory named "market1501" under ``$REID``.
-- Download the dataset to "market1501" from http://www.liangzheng.org/Project/project_reid.html and extract the files.
+- Extract your copy of "Market-1501-v15.09.15.zip" there. The server used by the automatic download no longer answers, the domain of the original project page (liangzheng.org) is now a parked page, and we know of no official replacement.
 - The data structure should look like
 
 .. code-block:: none
@@ -45,11 +62,12 @@ Market1501 :math:`^\dagger` (``market1501``)
             bounding_box_train/
             bounding_box_test/
 
-- To use the extra 500K distractors (i.e. Market1501 + 500K), go to the **Market-1501+500k Dataset** section at http://www.liangzheng.org/Project/project_reid.html, download the zip file "distractors_500k.zip" and extract it under "market1501/Market-1501-v15.09.15". The argument to use these 500K distrctors is ``market1501_500k`` in ``ImageDataManager``.
+- To use the extra 500K distractors (i.e. Market1501 + 500K), extract "distractors_500k.zip" under "market1501/Market-1501-v15.09.15" and set ``market1501_500k=True`` in ``ImageDataManager``. The original link for this file is gone too.
 
 
 CUHK03 (``cuhk03``)
 ^^^^^^^^^^^^^^^^^^^^^
+- Install the packages that read the original release: ``uv sync --extra cuhk03``, or ``pip install h5py imageio``.
 - Create a folder named "cuhk03" under ``$REID``.
 - Download the dataset to "cuhk03/" from http://www.ee.cuhk.edu.hk/~xgwang/CUHK_identification.html and extract "cuhk03_release.zip", resulting in "cuhk03/cuhk03_release/".
 - Download the new split (767/700) from `person-re-ranking <https://github.com/zhunzhong07/person-re-ranking/tree/master/evaluation/data/CUHK03>`_. What you need are "cuhk03_new_protocol_config_detected.mat" and "cuhk03_new_protocol_config_labeled.mat". Put these two mat files under "cuhk03/".
@@ -72,7 +90,7 @@ CUHK03 (``cuhk03``)
 MSMT17 (``msmt17``)
 ^^^^^^^^^^^^^^^^^^^^^
 - Create a directory called "msmt17" under ``$REID``.
-- Download the dataset from http://www.pkuvmc.com/publications/msmt17.html to "msmt17" and extract the files.
+- Request the dataset as described at https://www.pkuvmc.com/dataset.html (a signed release agreement, sent by e-mail), then extract the files to "msmt17".
 - The data structure should look like
 
 .. code-block:: none
@@ -88,7 +106,7 @@ MSMT17 (``msmt17``)
 
 VIPeR :math:`^\dagger` (``viper``)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-- The download link is http://users.soe.ucsc.edu/~manduchi/VIPeR.v1.0.zip.
+- The download link is http://users.soe.ucsc.edu/~manduchi/VIPeR.v1.0.zip. It redirects to HTTPS with a certificate that could not be verified, so the automatic download fails and we could not check that the file is still there.
 - Organize the dataset in a folder named "viper" as follows
 
 .. code-block:: none
@@ -126,7 +144,7 @@ CUHK01 (``cuhk01``)
 SenseReID (``sensereid``)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 - Create "sensereid" under ``$REID``.
-- Download the dataset from this `link <https://drive.google.com/file/d/0B56OfSrVI8hubVJLTzkwV2VaOWM/view>`_ and extract it to "sensereid".
+- Download the dataset from this `link <https://drive.google.com/file/d/0B56OfSrVI8hubVJLTzkwV2VaOWM/view>`_ (needs a Google account) and extract it to "sensereid".
 - Organize the data to be like
 
 .. code-block:: none
@@ -139,7 +157,7 @@ SenseReID (``sensereid``)
 QMUL-iLIDS :math:`^\dagger` (``ilids``)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 - Create a folder named "ilids" under ``$REID``.
-- Download the dataset from http://www.eecs.qmul.ac.uk/~jason/data/i-LIDS_Pedestrian.tgz and organize it to look like
+- The original file ("i-LIDS_Pedestrian.tgz" from Queen Mary University of London) is no longer online, and we know of no official replacement. Organize your copy to look like
 
 .. code-block:: none
     
@@ -150,7 +168,7 @@ QMUL-iLIDS :math:`^\dagger` (``ilids``)
 PRID (``prid``)
 ^^^^^^^^^^^^^^^^^^^
 - Create a directory named "prid2011" under ``$REID``.
-- Download the dataset from https://www.tugraz.at/institute/icg/research/team-bischof/lrs/downloads/PRID11/ and extract it under "prid2011".
+- Download the dataset from https://www.tugraz.at/institute/icg/research/team-bischof/learning-recognition-surveillance/downloads/prid11 and extract it under "prid2011".
 - The data structure should end up with
 
 .. code-block:: none
@@ -187,3 +205,32 @@ CUHKSYSU (``cuhksysu``)
     
     cuhksysu/
         cropped_images
+
+University-1652 :math:`^\dagger` (``university1652``)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+- A geo-localization dataset of buildings, see https://github.com/layumi/University1652-Baseline.
+- The automatic download saves "University-Release.zip" (8.6 GB) in "university1652/" and extracts it there. It starts whenever "university1652/University-Release/" is missing.
+- For the manual setup, create a folder named "university1652" under ``$REID`` and extract "University-Release.zip" there.
+- The data structure should look like
+
+.. code-block:: none
+
+    university1652/
+        University-Release/
+            train/
+            test/
+                query_drone/
+                gallery_satellite/
+
+VeRi-CARLA (``veri_carla``)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+- A synthetic vehicle dataset. Download it from the link at https://github.com/sekilab/VehicleReIdentificationDataset.
+- Unlike the other datasets, it has no folder of its own: the image folders must sit directly under ``$REID``.
+- The data structure should look like
+
+.. code-block:: none
+
+    $REID/
+        image_train/
+        image_query/
+        image_gallery/

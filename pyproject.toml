@@ -1,12 +1,12 @@
 [project]
 name = "pi-torchreid"
 version = "1.4.0"
-description = "A library for deep learning person re-ID in PyTorch"
+description = "A PyTorch library for object re-identification, based on torchreid"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
 authors = [{name = "Kaiyang Zhou"}]
-keywords = ["Person Re-Identification", "Deep Learning", "Computer Vision"]
+keywords = ["Object Re-Identification", "Person Re-Identification", "Deep Learning", "Computer Vision"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
@@ -20,18 +20,14 @@ classifiers = [
 
 dependencies = [
     "numpy>=2.0",
-    "h5py>=3.0",
     "pillow>=10.0",
     "scipy>=1.11",
     "opencv-python>=4.8",
-    "matplotlib>=3.8",
     "tensorboard>=2.15",
     "yacs>=0.1.8",
     "gdown>=5.0",
-    "imageio>=2.30",
-    "chardet>=5.0",
-    "torch>=2.2",
-    "torchvision>=0.17",
+    "torch>=2.6",
+    "torchvision>=0.21",
 ]
 
 [project.optional-dependencies]
@@ -40,24 +36,39 @@ dev = [
     "pytest>=7.0",
     "pytest-cov>=4.0",
 ]
+# Reading the raw CUHK03 release (cuhk-03.mat)
+cuhk03 = [
+    "h5py>=3.0",
+    "imageio>=2.30",
+]
+# tools/export.py
 export = [
     "onnx>=1.12",
-    "onnx-simplifier>=0.4",
-    # Note: openvino-dev may not be available for all Python versions
-    # Install manually if needed: pip install openvino-dev
+    "onnxscript>=0.5",
+    "onnxsim>=0.4.36",
+    "pandas>=2.0",
+    # OpenVINO and TFLite export also need the legacy openvino-dev package, which is not
+    # available for all Python versions: pip install openvino-dev
 ]
 
 [project.urls]
 Homepage = "https://github.com/ChrsPi/pi-torchreid"
-Documentation = "https://kaiyangzhou.github.io/deep-person-reid/"
+Documentation = "https://github.com/ChrsPi/pi-torchreid/tree/main/docs"
 Repository = "https://github.com/ChrsPi/pi-torchreid"
 
 [build-system]
-requires = ["setuptools>=77", "wheel", "numpy>=2.0"]
+# Cython is only used when PI_TORCHREID_USE_CYTHON=1 (see setup.py).
+requires = ["setuptools>=77", "numpy>=2.0", "cython>=3.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["pi_torchreid*"]
+# Leaves out utils/GPU-Re-Ranking, which is not an importable package.
+namespaces = false
+
+[tool.setuptools.package-data]
+# Needed to build the optional ranking extension from an sdist.
+"pi_torchreid.metrics.rank_cylib" = ["*.pyx"]
 
 [tool.ruff]
 line-length = 120

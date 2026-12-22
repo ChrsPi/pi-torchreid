@@ -74,3 +74,15 @@ Image Datasets
 
 .. automodule:: pi_torchreid.data.datasets.image.prid
     :members:
+
+.. automodule:: pi_torchreid.data.datasets.image.cuhk02
+    :members:
+
+.. automodule:: pi_torchreid.data.datasets.image.cuhksysu
+    :members:
+
+.. automodule:: pi_torchreid.data.datasets.image.university1652
+    :members:
+
+.. automodule:: pi_torchreid.data.datasets.image.veri_carla
+    :members:

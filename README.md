@@ -1,53 +1,34 @@
 # Pi-Torchreid
 
-Forked from https://github.com/KaiyangZhou/deep-person-reid.
+Pi-Torchreid is a general object re-identification library for [PyTorch](https://pytorch.org/), released under the MIT license. It continues [Torchreid](https://github.com/KaiyangZhou/deep-person-reid) by Kaiyang Zhou, the library behind [Omni-Scale Feature Learning for Person Re-Identification (ICCV'19)](https://arxiv.org/abs/1905.00953), and is developed independently of it. Most of the bundled datasets and pretrained weights are for person re-ID.
 
-This fork is intended to:
-- ✅ update the code to be compatible with modern Python/NumPy/PyTorch
-- ✅ add a proper test suite with pytest (293 tests covering all major components)
-- ✅ use uv for dependency management
-- ✅ use ruff for linting
-- ✅ add github actions for CI/CD
-- add hf transformers library for training and evaluation with vision transformers
-- use agentic code assistants to help with maintenance and development 
+It is not a drop-in replacement for Torchreid: the package is called `pi_torchreid`, and old APIs and configs may change. Existing Torchreid OSNet weights still load.
 
-## Old README.md:
+Features:
 
-Torchreid is a library for deep-learning person re-identification, written in [PyTorch](https://pytorch.org/) and developed for our ICCV'19 project, [Omni-Scale Feature Learning for Person Re-Identification](https://arxiv.org/abs/1905.00953).
+- end-to-end training and evaluation (CMC and mAP), with softmax and triplet loss
+- training on several datasets at once and cross-dataset evaluation
+- OSNet, OSNet-IBN, OSNet-AIN, ResNet-50, ResNet-50-IBN and PCB models, with ImageNet weights
+- augmentation built on torchvision transforms v2
+- a feature extractor for inference that reuses the evaluation preprocessing
+- multi-GPU training with `torch.nn.DataParallel`
+- TensorBoard logging, ranked-result and activation-map visualization
+- registration of your own datasets
 
-It features:
+Planned, not available yet:
 
-- multi-GPU training
-- end-to-end training and evaluation
-- incredibly easy preparation of reid datasets
-- multi-dataset training
-- cross-dataset evaluation
-- standard protocol used by most research papers
-- highly extensible (easy to add models, datasets, training methods, etc.)
-- implementations of state-of-the-art deep reid models
-- access to pretrained reid models
-- advanced training techniques
-- visualization tools (tensorboard, ranks, etc.)
+- [timm](https://github.com/huggingface/pytorch-image-models) backbones, including vision transformers
+
+Documentation is in [docs/](docs): [how-to guide](docs/user_guide.rst), [datasets](docs/datasets.rst), [evaluation](docs/evaluation.rst) and [model zoo](docs/MODEL_ZOO.md). The [original Torchreid documentation](https://kaiyangzhou.github.io/deep-person-reid/) and [tech report](https://arxiv.org/abs/1910.10093) are useful background, but they describe the original library.
+
+The original OSNet weights are also on [Hugging Face](https://huggingface.co/kaiyangzhou/osnet). [projects/](projects) contains research code built on the library.
 
 
-Code: https://github.com/ChrsPi/pi-torchreid.
+## Torchreid history
 
-Documentation: https://kaiyangzhou.github.io/deep-person-reid/.
+These are the release notes of the original Torchreid, up to the version this library started from. "We" is its original author.
 
-How-to instructions: https://kaiyangzhou.github.io/deep-person-reid/user_guide.
-
-Model zoo: https://kaiyangzhou.github.io/deep-person-reid/MODEL_ZOO.
-
-Tech report: https://arxiv.org/abs/1910.10093.
-
-You can find some research projects that are built on top of Torchreid [here](https://github.com/KaiyangZhou/deep-person-reid/tree/master/projects).
-
-The model weights are also available on Huggingface: https://huggingface.co/kaiyangzhou/osnet.
-
-
-## What's new
-
-- [Aug 2022] We have added model export capabilities to the following frameworks: ONNX, OpenVINO and TFLite. The export script can be found [here](https://github.com/KaiyangZhou/deep-person-reid/blob/master/tools/export.py)
+- [Aug 2022] We have added model export capabilities to the following frameworks: ONNX, OpenVINO and TFLite. The export script can be found [here](https://github.com/KaiyangZhou/deep-person-reid/blob/master/tools/export.py).
 - [Aug 2021] We have released the ImageNet-pretrained models of ``osnet_ain_x0_75``, ``osnet_ain_x0_5`` and ``osnet_ain_x0_25``. The pretraining setup follows [pycls](https://github.com/facebookresearch/pycls/blob/master/configs/archive/imagenet/resnet/R-50-1x64d_step_8gpu.yaml).
 - [Apr 2021] We have updated the appendix in the [TPAMI version of OSNet](https://arxiv.org/abs/1910.06827v5) to include results in the multi-source domain generalization setting. The trained models can be found in the [Model Zoo](https://kaiyangzhou.github.io/deep-person-reid/MODEL_ZOO.html).
 - [Apr 2021] We have added a script to automate the process of calculating average results over multiple splits. For more details please see ``tools/parse_test_res.py``.
@@ -74,61 +55,91 @@ The model weights are also available on Huggingface: https://huggingface.co/kaiy
 
 ## Installation
 
-### Using uv (Recommended)
+Pi-Torchreid needs Python 3.10 or higher; it is tested on 3.10, 3.11 and 3.12. It needs PyTorch 2.6 or higher. It is not published on PyPI, so install it from GitHub.
 
-This project uses [uv](https://github.com/astral-sh/uv) for fast dependency management. Make sure you have Python 3.10 or higher.
+### From a clone, with uv (recommended)
+
+[uv](https://github.com/astral-sh/uv) installs the exact versions in `uv.lock`.
 
 ```bash
 # Install uv (if not already installed)
 curl -LsSf https://astral.sh/uv/install.sh | sh
 
-# Clone the repository
 git clone https://github.com/ChrsPi/pi-torchreid.git
 cd pi-torchreid/
 
-
-# Install dependencies and create virtual environment
+# Create .venv/ and install the locked dependencies
 uv sync
-
-# The virtual environment is automatically created at .venv/
-# Activate it (optional, uv run handles this automatically):
-source .venv/bin/activate  # On Linux/Mac
-# or
-.venv\Scripts\activate     # On Windows
 
 # Verify installation
 uv run python -c "import pi_torchreid; print(pi_torchreid.__version__)"
 ```
 
-### Optional Cython acceleration
+On Linux x86_64 the locked PyTorch wheels include CUDA, so a GPU only needs a recent enough NVIDIA driver. For other builds see the [uv PyTorch guide](https://docs.astral.sh/uv/guides/integration/pytorch/).
 
-`pi-torchreid` will try to build the optional `rank_cy` extension during installation when a compiler is available. If that build fails, installation continues with the pure-Python ranking fallback.
+### As a dependency of another project
 
 ```bash
-# Skip the extension build completely
-PI_TORCHREID_DISABLE_EXT=1 uv sync
+# uv project
+uv add "pi-torchreid @ git+https://github.com/ChrsPi/pi-torchreid"
 
-# Require the extension build to succeed
-PI_TORCHREID_FORCE_EXT=1 uv build
-
-# Regenerate the extension from rank_cy.pyx (maintainer workflow)
-PI_TORCHREID_USE_CYTHON=1 python setup.py build_ext --inplace
+# pip
+pip install "pi-torchreid @ git+https://github.com/ChrsPi/pi-torchreid"
 ```
 
-This only affects evaluation speed in `pi_torchreid.metrics.evaluate_rank`; correctness is unchanged when the extension is unavailable.
+This resolves the newest compatible dependencies instead of the locked ones.
+
+### Optional dependencies
+
+| Extra | Needed for |
+| :--- | :--- |
+| `cuhk03` | reading the raw CUHK03 dataset |
+| `export` | ONNX export with `tools/export.py` |
+| `dev` | tests and linting |
+
+```bash
+uv sync --extra cuhk03 --extra export
+```
+
+### Optional Cython acceleration
+
+Ranking during evaluation has a pure-Python implementation and a faster Cython one. The Cython extension is not built by default. To build it you need a C compiler:
+
+```bash
+PI_TORCHREID_USE_CYTHON=1 uv sync --reinstall-package pi-torchreid
+
+# or, with pip
+PI_TORCHREID_USE_CYTHON=1 pip install .
+```
+
+If compiling fails, the installation continues without the extension. Set `PI_TORCHREID_FORCE_EXT=1` as well to get an error instead. In a clone, the build leaves a generated `rank_cy.c` next to `rank_cy.pyx`, and later installs compile that file without needing `PI_TORCHREID_USE_CYTHON`; `PI_TORCHREID_DISABLE_EXT=1` skips the extension.
 
 ### Docker
 
-Another way to install is to run everything inside docker container:
+The [Dockerfile](Dockerfile) installs the locked dependencies, including the CUDA build of PyTorch, and the Cython extension. The host needs Docker with BuildKit and, for GPU use, an NVIDIA driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
 
-- build: ``make build-image``
-- run: ``make run``
+```bash
+make build-image
+
+# Interactive shell with all GPUs; reid-data/ and log/ are mounted from the host
+make run
+
+# Other data directory, or no GPU
+make run DATA_DIR=/path/to/reid-data
+make run GPUS=
+
+# Remove this project's container
+make clean
+```
 
 ### Linting
 
 This project uses [ruff](https://github.com/astral-sh/ruff) for fast linting and formatting:
 
 ```bash
+# Install dev dependencies
+uv sync --extra dev
+
 # Check for linting issues
 uv run ruff check .
 
@@ -144,7 +155,6 @@ uv run ruff format .
 This project includes a comprehensive test suite with pytest. The test suite covers models, losses, metrics, transforms, data loading, optimizers, and utilities.
 
 ```bash
-
 # Install dev dependencies
 uv sync --extra dev
 
@@ -167,25 +177,23 @@ uv run pytest -v
 uv run pytest -m "not slow"
 ```
 
-The test suite includes:
-- **293 tests** covering all major components
-- Unit tests for models, losses, metrics, transforms, optimizers, and utilities
-- Integration tests for Cython/Python equivalence
-- Mock dataset utilities for testing without real data
-- Tests work on both CPU and GPU (when available)
+The suite has unit tests, checks that the Cython and Python ranking agree, and mock datasets, so it needs no real data. The Cython tests are skipped when the extension is not built.
 
 ### CI/CD
 
-This project uses GitHub Actions for automated testing and linting. Every push and pull request automatically runs:
+GitHub Actions runs on pushes to `main` and on pull requests that target it:
 
-- **Linting**: Ruff checks for code quality and formatting
-- **Testing**: Full test suite on Python 3.10, 3.11, and 3.12
+- **Linting**: ruff checks for code quality and formatting
+- **Testing**: the full test suite on Python 3.10, 3.11 and 3.12, and once more with the oldest supported PyTorch
+- **Packaging**: builds the package with and without the Cython extension, installs it and imports it
 
 The repository also uses [Greptile](https://www.greptile.com/) for AI-assisted code reviews. Greptile automatically reviews pull requests when opened, or you can manually trigger a review by commenting `@greptileai` on any PR.
 
 See [docs/CI_CD.md](docs/CI_CD.md) for more details on the CI/CD setup.
 
 ## Get started: 30 seconds to Pi-Torchreid
+
+These steps need the Market1501 dataset under `reid-data/`; see [docs/datasets.rst](docs/datasets.rst).
 
 1. Import ``pi_torchreid``
 
@@ -208,7 +216,7 @@ datamanager = pi_torchreid.data.ImageDataManager(
 )
 ```
 
-3 Build model, optimizer and lr_scheduler
+3. Build model, optimizer and lr_scheduler
 
 ```python
 model = pi_torchreid.models.build_model(
@@ -260,7 +268,7 @@ engine.run(
 
 ## A unified interface
 
-In "deep-person-reid/scripts/", we provide a unified interface to train and test a model. See "scripts/main.py" and "scripts/default_config.py" for more details. The folder "configs/" contains some predefined configs which you can use as a starting point.
+In "scripts/", we provide a unified interface to train and test a model. See "scripts/main.py" and "scripts/default_config.py" for more details. The folder "configs/" contains some predefined configs which you can use as a starting point.
 
 Below we provide an example to train and test [OSNet (Zhou et al. ICCV'19)](https://arxiv.org/abs/1905.00953). Assume `PATH_TO_DATA` is the directory containing reid datasets. The environmental variable `CUDA_VISIBLE_DEVICES` is omitted, which you need to specify if you have a pool of gpus and want to use a specific set of them.
 
@@ -347,7 +355,7 @@ Here we only test the cross-domain performance. However, if you also want to tes
 
 Different from the same-domain setting, here we replace `random_erase` with `ColorJitter`. This can improve the generalization performance on the unseen target dataset.
 
-Pretrained models are available in the [Model Zoo](https://kaiyangzhou.github.io/deep-person-reid/MODEL_ZOO.html).
+Pretrained models are available in the [Model Zoo](docs/MODEL_ZOO.md).
 
 ### Offline feature extraction
 
@@ -383,17 +391,25 @@ extractor = FeatureExtractor(
 
 ## Datasets
 
-### Image-reid datasets
+Most datasets have to be downloaded by hand, and some of the original download pages are gone. See [docs/datasets.rst](docs/datasets.rst) for the current state of each one.
+
+### Person datasets
 
 - [Market1501](https://www.cv-foundation.org/openaccess/content_iccv_2015/papers/Zheng_Scalable_Person_Re-Identification_ICCV_2015_paper.pdf)
 - [CUHK03](https://www.cv-foundation.org/openaccess/content_cvpr_2014/papers/Li_DeepReID_Deep_Filter_2014_CVPR_paper.pdf)
 - [MSMT17](https://arxiv.org/abs/1711.08565)
 - [VIPeR](http://citeseerx.ist.psu.edu/viewdoc/download?doi=10.1.1.331.7285&rep=rep1&type=pdf)
-- [GRID](http://www.eecs.qmul.ac.uk/~txiang/publications/LoyXiangGong_cvpr_2009.pdf)
-- [CUHK01](http://www.ee.cuhk.edu.hk/~xgwang/papers/liZWaccv12.pdf)
+- GRID
+- CUHK01
 - [SenseReID](http://openaccess.thecvf.com/content_cvpr_2017/papers/Zhao_Spindle_Net_Person_CVPR_2017_paper.pdf)
-- [QMUL-iLIDS](http://www.eecs.qmul.ac.uk/~sgg/papers/ZhengGongXiang_BMVC09.pdf)
+- QMUL-iLIDS
 - [PRID](https://pdfs.semanticscholar.org/4c1b/f0592be3e535faf256c95e27982db9b3d3d3.pdf)
+- CUHK02
+- [CUHK-SYSU](https://arxiv.org/abs/1604.01850) (training only)
+
+### Vehicle datasets
+
+- [VeRi-CARLA](https://github.com/sekilab/VehicleReIdentificationDataset) (synthetic)
 
 ### Geo-localization datasets
 

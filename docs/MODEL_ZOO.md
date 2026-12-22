@@ -44,7 +44,7 @@
 
 ## Cross-domain ReID
 
-#### Market1501 -> DukeMTMC-reID
+### Market1501 -> DukeMTMC-reID
 
 
 | Model | # Param (10^6) | GFLOPs | Loss | Input | Transforms | Distance  | Rank-1 | Rank-5 | Rank-10 | mAP | Download |
@@ -53,7 +53,7 @@
 | osnet_ain_x1_0 | 2.2 | 0.98  | softmax | (256, 128) | `RandomHorizontalFlip`, `ColorJitter` | `cosine` | 52.4 | 66.1 | 71.2 | 30.5 | [model](https://drive.google.com/file/d/14bNFGm0FhwHEkEpYKqKiDWjLNhXywFAd/view?usp=sharing) |
 
 
-#### DukeMTMC-reID -> Market1501
+### DukeMTMC-reID -> Market1501
 
 
 | Model | # Param (10^6) | GFLOPs | Loss | Input | Transforms | Distance  | Rank-1 | Rank-5 | Rank-10 | mAP | Download |
@@ -62,7 +62,7 @@
 | osnet_ain_x1_0 | 2.2 | 0.98  | softmax | (256, 128) | `RandomHorizontalFlip`, `ColorJitter` | `cosine` | 61.0 | 77.0 | 82.5 | 30.6 | [model](https://drive.google.com/file/d/1hypJvq8G04SOby6jvF337GEkg5K_bmCw/view?usp=sharing) |
 
 
-#### MSMT17 (`combineall=True`) -> Market1501 & DukeMTMC-reID
+### MSMT17 (`combineall=True`) -> Market1501 & DukeMTMC-reID
 
 
 | Model | # Param (10^6) | GFLOPs | Loss | Input | Transforms | Distance | msmt17 -> market1501 | msmt17 -> dukemtmcreid | Download |
@@ -76,7 +76,7 @@
 | osnet_ain_x1_0 | 2.2 | 0.98 | softmax | (256, 128) | `RandomHorizontalFlip`, `ColorJitter` | `cosine` | 70.1 (43.3) | 71.1 (52.7) | [model](https://drive.google.com/file/d/1SigwBE6mPdqiJMqhuIY4aqC7--5CsMal/view?usp=sharing) |
 
 
-#### Multi-source domain generalization
+### Multi-source domain generalization
 
 The models below are trained using multiple source datasets, as described in [Zhou et al. TPAMI'21](https://arxiv.org/abs/1910.06827).
 
