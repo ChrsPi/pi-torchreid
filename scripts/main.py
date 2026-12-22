@@ -28,6 +28,9 @@ from pi_torchreid.utils import (
 
 
 def build_engine(cfg, datamanager, model, optimizer, scheduler):
+    # Evaluation is always fp32, so a model trained in fp16 can be evaluated on the CPU.
+    precision = "fp32" if cfg.test.evaluate else cfg.train.precision
+
     if cfg.loss.name == "softmax":
         return pi_torchreid.engine.ImageSoftmaxEngine(
             datamanager,
@@ -36,6 +39,7 @@ def build_engine(cfg, datamanager, model, optimizer, scheduler):
             scheduler=scheduler,
             use_gpu=cfg.use_gpu,
             label_smooth=cfg.loss.softmax.label_smooth,
+            precision=precision,
         )
 
     return pi_torchreid.engine.ImageTripletEngine(
@@ -48,6 +52,7 @@ def build_engine(cfg, datamanager, model, optimizer, scheduler):
         scheduler=scheduler,
         use_gpu=cfg.use_gpu,
         label_smooth=cfg.loss.softmax.label_smooth,
+        precision=precision,
     )
 
 
@@ -123,13 +128,14 @@ def main():
     optimizer = pi_torchreid.optim.build_optimizer(model, **optimizer_kwargs(cfg))
     scheduler = pi_torchreid.optim.build_lr_scheduler(optimizer, **lr_scheduler_kwargs(cfg))
 
-    if cfg.model.resume and check_isfile(cfg.model.resume):
-        cfg.train.start_epoch = resume_from_checkpoint(
-            cfg.model.resume, model, optimizer=optimizer, scheduler=scheduler
-        )
-
     logger.info("Building %s-engine", cfg.loss.name)
     engine = build_engine(cfg, datamanager, model, optimizer, scheduler)
+
+    if cfg.model.resume and check_isfile(cfg.model.resume):
+        cfg.train.start_epoch = resume_from_checkpoint(
+            cfg.model.resume, model, optimizer=optimizer, scheduler=scheduler, scaler=engine.scaler
+        )
+
     engine.run(**engine_run_kwargs(cfg))
 
 

@@ -108,6 +108,19 @@ def test_save_model(tmp_path):
     assert (save_dir / "model" / "model.pth.tar-1").exists()
 
 
+def test_save_model_unwraps_data_parallel(tmp_path):
+    """Checkpoints have the same keys whether or not the model was trained in DataParallel."""
+    model = nn.Linear(4, 2)
+    wrapped = nn.DataParallel(model)
+    engine = DummyEngine(DummyDataManager(), use_gpu=False)
+    engine.register_model("m", wrapped, torch.optim.SGD(model.parameters(), lr=0.1))
+
+    engine.save_model(epoch=0, rank1=0.1, save_dir=str(tmp_path))
+
+    saved = torch.load(tmp_path / "m" / "model.pth.tar-1", weights_only=True)
+    assert saved["state_dict"].keys() == {"weight", "bias"}
+
+
 def test_image_softmax_engine_forward_backward():
     datamanager = DummyDataManager(num_classes=3)
     model = DummySoftmaxModel(num_classes=3)

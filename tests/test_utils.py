@@ -1,19 +1,26 @@
 """Tests for utility functions."""
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import pickle
+import sys
+import zipfile
 
 import numpy as np
 import pytest
 import torch
+from torch import nn
 
 from pi_torchreid.models import build_model
 from pi_torchreid.utils import (
     check_isfile,
+    collect_env_info,
     compute_model_complexity,
     count_num_param,
     load_checkpoint,
     mkdir_if_missing,
     re_ranking,
+    resume_from_checkpoint,
     save_checkpoint,
     visualize_ranked_results,
 )
@@ -25,6 +32,19 @@ class _PickleOnlyPayload:
 
     def __init__(self, value):
         self.value = value
+
+
+def _rewrite_pickle(source, target, old, new):
+    """Copy a torch checkpoint, replacing bytes inside its pickle."""
+    with zipfile.ZipFile(source) as src, zipfile.ZipFile(target, "w") as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            if name.endswith("data.pkl"):
+                assert old in data
+                if old.isascii() and old.startswith(b"numpy"):  # GLOBAL opcodes are newline terminated
+                    old, new = old + b"\n", new + b"\n"
+                data = data.replace(old, new)
+            dst.writestr(name, data)
 
 
 class TestReRanking:
@@ -164,6 +184,90 @@ class TestCheckpointUtilities:
         assert isinstance(loaded["payload"], _PickleOnlyPayload)
         assert loaded["payload"].value == "trusted"
 
+    @pytest.mark.parametrize("numpy_module", ["numpy._core.multiarray", "numpy.core.multiarray"])
+    def test_safe_mode_loads_numpy_rank1(self, tmp_path, numpy_module):
+        """Older checkpoints stored rank1 as numpy.float32, under the module path of NumPy 1 or 2."""
+        written, checkpoint_file = tmp_path / "written.pth", tmp_path / "model.pth.tar-1"
+        torch.save({"state_dict": {"w": torch.ones(2)}, "epoch": 1, "rank1": np.float32(0.75)}, written)
+        _rewrite_pickle(written, checkpoint_file, b"numpy._core.multiarray", numpy_module.encode())
+
+        allowed_before = list(torch.serialization.get_safe_globals())
+        loaded = load_checkpoint(str(checkpoint_file))
+
+        assert loaded["rank1"] == 0.75
+        assert loaded["epoch"] == 1
+        # The permission ends with the call.
+        assert set(torch.serialization.get_safe_globals()) == set(allowed_before)
+        with pytest.raises(pickle.UnpicklingError):
+            torch.load(written, weights_only=True)
+
+    def test_safe_mode_keeps_globals_the_caller_allowed(self, tmp_path):
+        """Loading must not withdraw a permission that the application granted itself."""
+        checkpoint_file = tmp_path / "model.pth.tar-1"
+        torch.save({"epoch": 1, "rank1": np.float32(0.75)}, checkpoint_file)
+        with torch.serialization.safe_globals([np.dtype]):
+            load_checkpoint(str(checkpoint_file))
+            assert np.dtype in torch.serialization.get_safe_globals()
+
+    def test_safe_mode_loads_numpy_scalars_in_parallel_threads(self, tmp_path):
+        """One load must not withdraw the permission that another one still needs."""
+        checkpoint_file = tmp_path / "model.pth.tar-1"
+        torch.save({"epoch": 1, "ranks": [np.float32(i) for i in range(300)]}, checkpoint_file)
+
+        switch_interval = sys.getswitchinterval()
+        sys.setswitchinterval(1e-6)
+        try:
+            with ThreadPoolExecutor(4) as pool:
+                loaded = list(pool.map(load_checkpoint, [str(checkpoint_file)] * 100))
+        finally:
+            sys.setswitchinterval(switch_interval)
+        assert all(checkpoint["ranks"][-1] == 299 for checkpoint in loaded)
+
+    @pytest.mark.parametrize("wrap_saved", [False, True])
+    @pytest.mark.parametrize("wrap_resumed", [False, True])
+    def test_resume_ignores_data_parallel_wrapping(self, tmp_path, wrap_saved, wrap_resumed):
+        """Earlier versions saved the "module." prefix of DataParallel models."""
+
+        def build(wrap):
+            model = nn.Sequential(nn.Linear(2, 2), nn.BatchNorm1d(2))
+            return model, nn.DataParallel(model) if wrap else model
+
+        saved, saved_wrapper = build(wrap_saved)
+        save_checkpoint({"state_dict": saved_wrapper.state_dict(), "epoch": 3}, str(tmp_path))
+        resumed, resumed_wrapper = build(wrap_resumed)
+
+        assert resume_from_checkpoint(str(tmp_path / "model.pth.tar-3"), resumed_wrapper) == 3
+        for name, value in saved.state_dict().items():
+            assert torch.equal(resumed.state_dict()[name].cpu(), value.cpu())
+
+    def test_resume_keeps_a_submodule_named_module(self, tmp_path):
+        model, resumed = (nn.ModuleDict({"module": nn.Linear(2, 2)}) for _ in range(2))
+        save_checkpoint({"state_dict": model.state_dict(), "epoch": 3}, str(tmp_path))
+        resume_from_checkpoint(str(tmp_path / "model.pth.tar-3"), resumed)
+        assert torch.equal(resumed["module"].weight, model["module"].weight)
+
+    @pytest.mark.parametrize("value", [np.float64(0.5), np.zeros(2)], ids=["float64", "array"])
+    def test_safe_mode_rejects_other_numpy_types(self, tmp_path, value):
+        checkpoint_file = tmp_path / "model.pth.tar-1"
+        torch.save({"epoch": 1, "payload": value}, checkpoint_file)
+        with pytest.raises(RuntimeError, match="safe=False"):
+            load_checkpoint(str(checkpoint_file))
+
+    @pytest.mark.parametrize("safe", [True, False])
+    def test_python2_byte_strings_load_without_patching_pickle(self, tmp_path, safe):
+        """Checkpoints written by Python 2 can hold byte strings that are not valid UTF-8."""
+        written, checkpoint_file = tmp_path / "written.pth", tmp_path / "py2.pth"
+        torch.save({"state_dict": {"w": torch.ones(2)}, "name": "XXXX"}, written)
+        # BINUNICODE "XXXX" -> SHORT_BINSTRING "caf\xe9"
+        _rewrite_pickle(written, checkpoint_file, b"X\x04\x00\x00\x00XXXX", b"U\x04caf\xe9")
+
+        originals = (pickle.load, pickle.Unpickler)
+        loaded = load_checkpoint(str(checkpoint_file), safe=safe)
+
+        assert loaded["name"] == "caf\xe9"
+        assert torch.equal(loaded["state_dict"]["w"], torch.ones(2))
+        assert (pickle.load, pickle.Unpickler) == originals
+
 
 class TestCountNumParam:
     """Test count_num_param function."""
@@ -214,6 +318,15 @@ class TestTools:
         test_dir.mkdir()
         with pytest.warns(UserWarning, match="No file found"):
             assert check_isfile(str(test_dir)) is False
+
+    def test_collect_env_info_without_pip(self, monkeypatch):
+        """PyTorch 2.6 raises AttributeError when pip is not installed, which must not stop a training run."""
+
+        def fail():
+            raise AttributeError("'NoneType' object has no attribute 'splitlines'")
+
+        monkeypatch.setattr("torch.utils.collect_env.get_pretty_env_info", fail)
+        assert torch.__version__ in collect_env_info()
 
 
 class TestVisualizeRankedResults:

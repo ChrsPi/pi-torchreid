@@ -1,5 +1,6 @@
 from collections import OrderedDict
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 import datetime
 import os.path as osp
 import time
@@ -7,6 +8,7 @@ from typing import Any
 
 import numpy as np
 import torch
+from torch import nn
 from torch.nn import functional as F
 from torch.utils.tensorboard import SummaryWriter
 
@@ -23,6 +25,13 @@ from pi_torchreid.utils import (
     visualize_ranked_results,
 )
 
+# Training precisions and the autocast dtype of each (None means no autocast).
+PRECISIONS = {"fp32": None, "fp16": torch.float16, "bf16": torch.bfloat16}
+
+# Healthy fp16 training settles far above this loss scale, so gradients that still overflow
+# here come from a fault that skipping steps cannot repair.
+MIN_LOSS_SCALE = 1.0
+
 
 class Engine:
     r"""A generic base Engine class for image-reid.
@@ -30,9 +39,13 @@ class Engine:
     Args:
         datamanager (DataManager): an instance of ``pi_torchreid.data.ImageDataManager``.
         use_gpu (bool, optional): use gpu. Default is True.
+        precision (str, optional): training precision. "fp32" (default) trains in full precision.
+            "fp16" uses autocast with gradient scaling and needs a CUDA device. "bf16" uses autocast
+            without scaling and needs a CPU, or a GPU with native bf16. Model weights stay in
+            float32 and evaluation always runs in full precision.
     """
 
-    def __init__(self, datamanager: Any, use_gpu: bool = True) -> None:
+    def __init__(self, datamanager: Any, use_gpu: bool = True, precision: str = "fp32") -> None:
         self.datamanager = datamanager
         self.train_loader = self.datamanager.train_loader
         self.test_loader = self.datamanager.test_loader
@@ -40,6 +53,11 @@ class Engine:
         self.device = torch.device("cuda" if self.use_gpu else "cpu")
         self.writer = None
         self.epoch = 0
+        self.batch_idx = 0
+
+        self._check_precision(precision)
+        self.precision = precision
+        self.scaler = torch.amp.GradScaler("cuda") if precision == "fp16" else None
 
         self.model = None
         self.optimizer = None
@@ -48,6 +66,14 @@ class Engine:
         self._models = OrderedDict()
         self._optims = OrderedDict()
         self._scheds = OrderedDict()
+
+    def _check_precision(self, precision: str) -> None:
+        if precision not in PRECISIONS:
+            raise ValueError(f"precision must be one of {list(PRECISIONS)}, but got {precision!r}")
+        if precision == "fp16" and not self.use_gpu:
+            raise ValueError("precision='fp16' needs a CUDA device, but this engine runs on the CPU. Use 'fp32'")
+        if precision == "bf16" and self.use_gpu and not torch.cuda.is_bf16_supported(including_emulation=False):
+            raise ValueError("precision='bf16' is not supported by this GPU. Use 'fp16' or 'fp32'")
 
     def register_model(
         self,
@@ -85,17 +111,20 @@ class Engine:
         names = self.get_model_names()
 
         for name in names:
-            save_checkpoint(
-                {
-                    "state_dict": self._models[name].state_dict(),
-                    "epoch": epoch + 1,
-                    "rank1": rank1,
-                    "optimizer": self._optims[name].state_dict(),
-                    "scheduler": self._scheds[name].state_dict(),
-                },
-                osp.join(save_dir, name),
-                is_best=is_best,
-            )
+            model = self._models[name]
+            if isinstance(model, nn.DataParallel):
+                model = model.module  # checkpoints do not depend on how the model was wrapped
+            state = {
+                "state_dict": model.state_dict(),
+                "epoch": epoch + 1,
+                "rank1": float(rank1),  # safe loading rejects numpy scalars
+                "optimizer": self._optims[name].state_dict(),
+            }
+            if self._scheds[name] is not None:
+                state["scheduler"] = self._scheds[name].state_dict()
+            if self.scaler is not None:
+                state["scaler"] = self.scaler.state_dict()
+            save_checkpoint(state, osp.join(save_dir, name), is_best=is_best)
 
     def set_model_mode(self, mode: str = "train", names: str | list[str] | None = None) -> None:
         if mode not in ["train", "eval", "test"]:
@@ -144,7 +173,8 @@ class Engine:
         Args:
             save_dir (str): directory to save model.
             max_epoch (int): maximum epoch.
-            start_epoch (int, optional): starting epoch. Default is 0.
+            start_epoch (int, optional): starting epoch. Default is 0. If it is not below
+                ``max_epoch``, the model is only evaluated and no checkpoint is written.
             print_freq (int, optional): print_frequency. Default is 10.
             fixbase_epoch (int, optional): number of epochs to train ``open_layers`` (new layers)
                 while keeping base layers frozen. Default is 0. ``fixbase_epoch`` is counted
@@ -193,6 +223,7 @@ class Engine:
 
         time_start = time.time()
         self.start_epoch = start_epoch
+        self.epoch = max(start_epoch - 1, 0)  # last finished epoch
         self.max_epoch = max_epoch
         logger.info("=> Start training")
 
@@ -228,7 +259,10 @@ class Engine:
                 use_metric_cuhk03=use_metric_cuhk03,
                 ranks=ranks,
             )
-            self.save_model(self.epoch, rank1, save_dir)
+            if self.start_epoch < self.max_epoch:
+                self.save_model(self.epoch, rank1, save_dir)
+            else:
+                logger.warning("Nothing to train: start_epoch=%s, max_epoch=%s", self.start_epoch, self.max_epoch)
 
         elapsed = round(time.time() - time_start)
         elapsed = str(datetime.timedelta(seconds=elapsed))
@@ -287,6 +321,69 @@ class Engine:
 
     def forward_backward(self, data: Any) -> dict[str, float]:
         raise NotImplementedError
+
+    @contextmanager
+    def autocast(self) -> Iterator[None]:
+        """Context for the forward pass and loss of a training step, according to ``precision``."""
+        dtype = PRECISIONS[self.precision]
+        if dtype is None:
+            with torch.autocast(self.device.type, enabled=False):
+                yield
+            return
+
+        # With several GPUs, nn.DataParallel runs each replica in a new thread and enables autocast
+        # there without passing on the dtype, so the replica would use the default (fp16 on CUDA).
+        # Replicas share the hooks of the original module, which lets a hook set the dtype in that
+        # thread. The autocast context of the thread restores it on exit.
+        def set_dtype(_module, _args):
+            torch.set_autocast_dtype(self.device.type, dtype)
+
+        hooks = [
+            model.module.register_forward_pre_hook(set_dtype, prepend=True)
+            for model in self._models.values()
+            if isinstance(model, nn.DataParallel)
+        ]
+        try:
+            with torch.autocast(self.device.type, dtype=dtype):
+                yield
+        finally:
+            for hook in hooks:
+                hook.remove()
+
+    def optimize(self, loss: torch.Tensor, optimizer: torch.optim.Optimizer) -> None:
+        """Runs the backward pass and one optimizer step, with gradient scaling in fp16.
+
+        Raises ``FloatingPointError`` if the loss is not finite, before the weights change, or if
+        the gradients in fp16 still overflow when the loss scale has fallen below ``MIN_LOSS_SCALE``.
+        """
+        if not torch.isfinite(loss):
+            message = f"Non-finite loss ({loss.item()}) in epoch {self.epoch + 1}, batch {self.batch_idx + 1}"
+            if self.precision == "fp16":
+                message += ". The forward pass may have overflowed in fp16, try 'bf16' or 'fp32'"
+            raise FloatingPointError(message)
+
+        optimizer.zero_grad()
+        if self.scaler is None:
+            loss.backward()
+            optimizer.step()
+            return
+
+        self.scaler.scale(loss).backward()
+        scale = self.scaler.get_scale()
+        self.scaler.step(optimizer)
+        self.scaler.update()
+        new_scale = self.scaler.get_scale()
+        if new_scale < scale:
+            if new_scale < MIN_LOSS_SCALE:
+                raise FloatingPointError(
+                    f"Non-finite gradients in epoch {self.epoch + 1}, batch {self.batch_idx + 1}, although the "
+                    f"loss scale was already down to {scale:g}. Training cannot continue in fp16, try 'bf16' or 'fp32'"
+                )
+            logger.info(
+                "Gradients overflowed at loss scale %g: skipped this step, new scale %g",
+                scale,
+                new_scale,
+            )
 
     def test(
         self,
@@ -412,6 +509,8 @@ class Engine:
         logger.info("mAP: %.1f%%", mAP * 100)
         logger.info("CMC curve")
         for r in ranks:
+            if r > len(cmc):  # fewer gallery images than this rank
+                continue
             logger.info("Rank-%-3d: %.1f%%", r, cmc[r - 1] * 100)
 
         if visrank:
@@ -424,7 +523,7 @@ class Engine:
                 topk=visrank_topk,
             )
 
-        return cmc[0], mAP
+        return float(cmc[0]), float(mAP)
 
     def compute_loss(
         self, criterion: Any, outputs: torch.Tensor | Sequence[torch.Tensor], targets: torch.Tensor

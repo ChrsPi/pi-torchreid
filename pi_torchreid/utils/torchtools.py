@@ -1,12 +1,14 @@
 from collections import OrderedDict
-from functools import partial
+from contextlib import contextmanager, nullcontext
 import os.path as osp
-import pickle
 import shutil
+import threading
 import warnings
 
+import numpy as np
 import torch
 import torch.nn as nn
+from torch.nn.modules.utils import consume_prefix_in_state_dict_if_present
 
 from .logging_config import logger
 from .tools import mkdir_if_missing
@@ -21,26 +23,29 @@ __all__ = [
     "load_pretrained_weights",
 ]
 
+_safe_globals_lock = threading.Lock()
 
-def _torch_load_compat(fpath, map_location, weights_only, pickle_module=None):
-    """Call torch.load with weights_only when supported."""
-    kwargs = {"map_location": map_location}
-    if pickle_module is not None:
-        kwargs["pickle_module"] = pickle_module
 
-    try:
-        return torch.load(fpath, weights_only=weights_only, **kwargs)
-    except TypeError as error:
-        error_msg = str(error).lower()
-        unsupported_weights_only = "keyword argument" in error_msg and "weights_only" in error_msg
-        if unsupported_weights_only:
-            if weights_only:
-                raise RuntimeError(
-                    "Installed PyTorch does not support safe weights_only checkpoint loading. "
-                    "Upgrade PyTorch or retry with load_checkpoint(..., safe=False) only for trusted files."
-                ) from error
-            return torch.load(fpath, **kwargs)
-        raise
+@contextmanager
+def _allow_numpy_float32():
+    """Let ``weights_only`` loading accept ``numpy.float32`` scalars inside this context.
+
+    Checkpoints from earlier versions store ``rank1`` that way. NumPy 1 and 2 pickle the
+    scalar constructor under different module paths. Types that the caller already
+    allowed are left alone, because leaving ``safe_globals`` removes what it was given.
+    PyTorch's list is shared by all threads, so only one thread at a time may be in here.
+    """
+    scalar = np.float32(0).__reduce__()[0]
+    needed = [
+        (scalar, "numpy._core.multiarray.scalar"),
+        (scalar, "numpy.core.multiarray.scalar"),
+        np.dtype,
+        type(np.dtype(np.float32)),
+    ]
+    with _safe_globals_lock:
+        allowed = torch.serialization.get_safe_globals()
+        with torch.serialization.safe_globals([item for item in needed if item not in allowed]):
+            yield
 
 
 def _is_safe_load_rejection(error):
@@ -99,7 +104,8 @@ def load_checkpoint(fpath, safe=True):
     Args:
         fpath (str): path to checkpoint.
         safe (bool, optional): if True, use ``torch.load(..., weights_only=True)``
-            to avoid pickle code execution from untrusted checkpoints. Set to
+            to avoid pickle code execution from untrusted checkpoints. Besides the
+            types PyTorch allows, only ``numpy.float32`` scalars are accepted. Set to
             False only for trusted legacy checkpoints that require full pickle
             deserialization.
 
@@ -122,22 +128,11 @@ def load_checkpoint(fpath, safe=True):
         "Retry with load_checkpoint(..., safe=False) only for trusted files."
     )
     try:
-        checkpoint = _torch_load_compat(fpath, map_location=map_location, weights_only=safe)
-    except UnicodeDecodeError:
-        pickle.load = partial(pickle.load, encoding="latin1")
-        pickle.Unpickler = partial(pickle.Unpickler, encoding="latin1")
-        try:
-            checkpoint = _torch_load_compat(
-                fpath,
-                map_location=map_location,
-                weights_only=safe,
-                pickle_module=pickle,
-            )
-        except Exception as error:
-            if safe and _is_safe_load_rejection(error):
-                raise RuntimeError(safe_load_error) from error
-            logger.warning('Unable to load checkpoint from "%s"', fpath)
-            raise
+        with _allow_numpy_float32() if safe else nullcontext():
+            try:
+                checkpoint = torch.load(fpath, map_location=map_location, weights_only=safe)
+            except UnicodeDecodeError:
+                checkpoint = torch.load(fpath, map_location=map_location, weights_only=safe, encoding="latin1")
     except Exception as error:
         if safe and _is_safe_load_rejection(error):
             raise RuntimeError(safe_load_error) from error
@@ -146,17 +141,20 @@ def load_checkpoint(fpath, safe=True):
     return checkpoint
 
 
-def resume_from_checkpoint(fpath, model, optimizer=None, scheduler=None, safe=True):
+def resume_from_checkpoint(fpath, model, optimizer=None, scheduler=None, scaler=None, safe=True):
     r"""Resumes training from a checkpoint.
 
-    This will load (1) model weights and (2) ``state_dict``
-    of optimizer if ``optimizer`` is not None.
+    This will load the model weights, and the ``state_dict`` of the optimizer,
+    scheduler and gradient scaler for each of them that is not None. The model and the
+    checkpoint may differ in whether they are wrapped in ``nn.DataParallel``.
 
     Args:
         fpath (str): path to checkpoint.
         model (nn.Module): model.
         optimizer (Optimizer, optional): an Optimizer.
         scheduler (LRScheduler, optional): an LRScheduler.
+        scaler (GradScaler, optional): the gradient scaler of an engine that trains in
+            fp16 (``engine.scaler``). It starts afresh if the checkpoint has no scaler state.
         safe (bool, optional): passed to :func:`load_checkpoint`.
 
     Returns:
@@ -166,12 +164,17 @@ def resume_from_checkpoint(fpath, model, optimizer=None, scheduler=None, safe=Tr
         >>> from pi_torchreid.utils import resume_from_checkpoint
         >>> fpath = 'log/my_model/model.pth.tar-10'
         >>> start_epoch = resume_from_checkpoint(
-        >>>     fpath, model, optimizer, scheduler
+        >>>     fpath, model, optimizer, scheduler, scaler=engine.scaler
         >>> )
     """
     logger.info('Loading checkpoint from "%s"', fpath)
     checkpoint = load_checkpoint(fpath, safe=safe)
-    model.load_state_dict(checkpoint["state_dict"])
+    state_dict = checkpoint["state_dict"]
+    if isinstance(model, nn.DataParallel):
+        model = model.module
+    if not any(key.startswith("module.") for key in model.state_dict()):
+        consume_prefix_in_state_dict_if_present(state_dict, "module.")
+    model.load_state_dict(state_dict)
     logger.info("Loaded model weights")
     if optimizer is not None and "optimizer" in checkpoint:
         optimizer.load_state_dict(checkpoint["optimizer"])
@@ -179,6 +182,12 @@ def resume_from_checkpoint(fpath, model, optimizer=None, scheduler=None, safe=Tr
     if scheduler is not None and "scheduler" in checkpoint:
         scheduler.load_state_dict(checkpoint["scheduler"])
         logger.info("Loaded scheduler")
+    if scaler is not None:
+        if "scaler" in checkpoint:
+            scaler.load_state_dict(checkpoint["scaler"])
+            logger.info("Loaded gradient scaler")
+        else:
+            logger.warning("The checkpoint has no gradient scaler state, so loss scaling starts afresh")
     start_epoch = checkpoint["epoch"]
     logger.info("Last epoch = %s", start_epoch)
     if "rank1" in checkpoint:

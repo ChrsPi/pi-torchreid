@@ -10,6 +10,14 @@ class TripletLoss(nn.Module):
 
     Imported from `<https://github.com/Cysu/open-reid/blob/master/reid/loss/triplet.py>`_.
 
+    Distances are always computed in float32, also under autocast, because squared
+    norms overflow or lose precision in half precision.
+
+    A batch must hold at least two identities, otherwise its anchors have no negative
+    and ``ValueError`` is raised. ``RandomIdentitySampler`` with ``batch_size`` of at least
+    ``2 * num_instances`` guarantees this. An anchor without another image of its own identity
+    is its own positive, at distance zero.
+
     Args:
         margin (float, optional): margin for triplet. Default is 0.3.
     """
@@ -23,8 +31,19 @@ class TripletLoss(nn.Module):
         """
         Args:
             inputs (torch.Tensor): feature matrix with shape (batch_size, feat_dim).
-            targets (torch.LongTensor): ground truth labels with shape (num_classes).
+            targets (torch.LongTensor): ground truth labels with shape (batch_size).
         """
+        if (targets == targets[0]).all():
+            raise ValueError(
+                "TripletLoss needs at least two identities in a batch, but all "
+                f"{targets.size(0)} samples have the same one, so there are no negatives. "
+                "Use RandomIdentitySampler with batch_size >= 2 * num_instances."
+            )
+
+        with torch.autocast(device_type=inputs.device.type, enabled=False):
+            return self._hard_mining_loss(inputs.float(), targets)
+
+    def _hard_mining_loss(self, inputs: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
         n = inputs.size(0)
 
         # Compute pairwise distance, replace by the official when merged

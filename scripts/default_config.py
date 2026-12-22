@@ -115,6 +115,7 @@ def get_default_config():
     cfg.train.gamma = 0.1  # learning rate decay multiplier
     cfg.train.print_freq = 20  # print frequency
     cfg.train.seed = 1  # random seed
+    cfg.train.precision = "fp32"  # "fp32" (no mixed precision), "fp16" (CUDA only) or "bf16"
 
     # optimizer
     cfg.sgd = CN()

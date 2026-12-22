@@ -14,6 +14,7 @@ class ImageSoftmaxEngine(Engine):
         scheduler (LRScheduler, optional): if None, no learning rate decay will be performed.
         use_gpu (bool, optional): use gpu. Default is True.
         label_smooth (bool, optional): use label smoothing regularizer. Default is True.
+        precision (str, optional): "fp32" (default), "fp16" or "bf16". See :class:`Engine`.
 
     Examples::
 
@@ -50,8 +51,17 @@ class ImageSoftmaxEngine(Engine):
         )
     """
 
-    def __init__(self, datamanager, model, optimizer, scheduler=None, use_gpu=True, label_smooth=True):
-        super().__init__(datamanager, use_gpu)
+    def __init__(
+        self,
+        datamanager,
+        model,
+        optimizer,
+        scheduler=None,
+        use_gpu=True,
+        label_smooth=True,
+        precision="fp32",
+    ):
+        super().__init__(datamanager, use_gpu, precision)
 
         self.model = model
         self.optimizer = optimizer
@@ -69,12 +79,11 @@ class ImageSoftmaxEngine(Engine):
             imgs = imgs.to(self.device)
             pids = pids.to(self.device)
 
-        outputs = self.model(imgs)
-        loss = self.compute_loss(self.criterion, outputs, pids)
+        with self.autocast():
+            outputs = self.model(imgs)
+            loss = self.compute_loss(self.criterion, outputs, pids)
 
-        self.optimizer.zero_grad()
-        loss.backward()
-        self.optimizer.step()
+        self.optimize(loss, self.optimizer)
 
         loss_summary = {"loss": loss.item(), "acc": metrics.accuracy(outputs, pids)[0].item()}
 

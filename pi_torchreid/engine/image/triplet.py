@@ -17,6 +17,7 @@ class ImageTripletEngine(Engine):
         scheduler (LRScheduler, optional): if None, no learning rate decay will be performed.
         use_gpu (bool, optional): use gpu. Default is True.
         label_smooth (bool, optional): use label smoothing regularizer. Default is True.
+        precision (str, optional): "fp32" (default), "fp16" or "bf16". See :class:`Engine`.
 
     Examples::
 
@@ -67,8 +68,9 @@ class ImageTripletEngine(Engine):
         scheduler=None,
         use_gpu=True,
         label_smooth=True,
+        precision="fp32",
     ):
-        super().__init__(datamanager, use_gpu)
+        super().__init__(datamanager, use_gpu, precision)
 
         self.model = model
         self.optimizer = optimizer
@@ -94,27 +96,26 @@ class ImageTripletEngine(Engine):
             imgs = imgs.to(self.device)
             pids = pids.to(self.device)
 
-        outputs, features = self.model(imgs)
-
         loss = 0
         loss_summary = {}
 
-        if self.weight_t > 0:
-            loss_t = self.compute_loss(self.criterion_t, features, pids)
-            loss += self.weight_t * loss_t
-            loss_summary["loss_t"] = loss_t.item()
+        with self.autocast():
+            outputs, features = self.model(imgs)
 
-        if self.weight_x > 0:
-            loss_x = self.compute_loss(self.criterion_x, outputs, pids)
-            loss += self.weight_x * loss_x
-            loss_summary["loss_x"] = loss_x.item()
-            loss_summary["acc"] = metrics.accuracy(outputs, pids)[0].item()
+            if self.weight_t > 0:
+                loss_t = self.compute_loss(self.criterion_t, features, pids)
+                loss += self.weight_t * loss_t
+                loss_summary["loss_t"] = loss_t.item()
+
+            if self.weight_x > 0:
+                loss_x = self.compute_loss(self.criterion_x, outputs, pids)
+                loss += self.weight_x * loss_x
+                loss_summary["loss_x"] = loss_x.item()
+                loss_summary["acc"] = metrics.accuracy(outputs, pids)[0].item()
 
         if not loss_summary:
             raise ValueError("loss_summary is empty; check loss weights")
 
-        self.optimizer.zero_grad()
-        loss.backward()
-        self.optimizer.step()
+        self.optimize(loss, self.optimizer)
 
         return loss_summary
