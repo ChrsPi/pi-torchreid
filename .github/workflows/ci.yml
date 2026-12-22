@@ -58,7 +58,10 @@ jobs:
       # Keep these versions equal to the minimums in pyproject.toml.
       - name: Replace PyTorch with the oldest supported version
         if: matrix.oldest-torch
-        run: uv pip install --torch-backend cpu torch==2.6.0 torchvision==0.21.0
+        # Triton belongs to the newer PyTorch, and would break torch.compile in the older one.
+        run: |
+          uv pip install --torch-backend cpu torch==2.6.0 torchvision==0.21.0
+          uv pip uninstall triton
 
       - name: Run pytest
         run: uv run --no-sync pytest

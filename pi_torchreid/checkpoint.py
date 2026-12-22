@@ -8,6 +8,7 @@ already registered, and is never imported.
 """
 
 from collections.abc import Callable, Iterable, Mapping
+import contextlib
 from dataclasses import dataclass, replace
 import json
 import logging
@@ -15,6 +16,8 @@ import os
 from pathlib import Path
 import random
 import shutil
+import tempfile
+import time
 from typing import Any, Literal
 
 import numpy as np
@@ -46,6 +49,7 @@ __all__ = [
 # Raise this when an older library would misread a new file. Added fields do not need it.
 FORMAT = 1
 _HEADER_KEY = "pi_torchreid"
+_ABANDONED_AFTER = 3600  # seconds without a write after which an unfinished save counts as killed
 _TRAINING_STATE = {"header", "epoch", "model", "optimizer", "scheduler", "scaler", "random"}
 
 logger = logging.getLogger(__name__)
@@ -421,12 +425,10 @@ def _write(path: Path, write: Callable[[Path], None]) -> None:
     """Replaces ``path`` only once the new file is complete and on disk."""
     path = path.resolve()  # replaces the file behind a symbolic link, not the link
     path.parent.mkdir(parents=True, exist_ok=True)
+    _remove_abandoned(path)
     # A folder, because safetensors writes to a randomly named file beside the one it is
-    # given. Always the same one, so that the next save removes what a killed one left.
-    folder = path.with_name(f"{path.name}.tmp")
-    if folder.exists():
-        shutil.rmtree(folder)
-    folder.mkdir()
+    # given. One per save, so that two runs saving to the same path cannot mix their files.
+    folder = Path(tempfile.mkdtemp(prefix=f"{path.name}.tmp-", dir=path.parent))
     try:
         temporary = folder / path.name
         # safetensors makes files that only their owner can read, so note the usual mode.
@@ -439,3 +441,12 @@ def _write(path: Path, write: Callable[[Path], None]) -> None:
         os.replace(temporary, path)
     finally:
         shutil.rmtree(folder)
+
+
+def _remove_abandoned(path: Path) -> None:
+    """Removes what killed saves to ``path`` left, but nothing that may still be written."""
+    for folder in path.parent.iterdir():
+        if folder.name.startswith(f"{path.name}.tmp-"):
+            with contextlib.suppress(FileNotFoundError):  # another run finished or removed it
+                if time.time() - max(file.stat().st_mtime for file in (folder, *folder.iterdir())) > _ABANDONED_AFTER:
+                    shutil.rmtree(folder)

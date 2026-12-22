@@ -557,9 +557,30 @@ while True:
         process.wait()
     with safe_open(path, "pt") as file:  # complete, whether the old file or a new one
         assert all(file.get_tensor(name) is not None for name in file.keys())  # noqa: SIM118
+
+    # Another run could still be writing what was left, so it is only removed once it is old.
+    ckpt.save_model(path, saved, toy_config(), 5)
+    for left in list(path.parent.glob("*.tmp-*")):
+        for file in (*left.iterdir(), left):
+            os.utime(file, (0, 0))
     ckpt.save_model(path, saved, toy_config(), 5)
     assert_same_state(ckpt.load_model(path)[0], saved)
     assert os.listdir(path.parent) == [path.name]
+
+
+def test_overlapping_saves_to_one_path_do_not_mix(tmp_path):
+    path = tmp_path / "file"
+
+    def write(file):
+        file.write_text("first, ")
+        ckpt._write(path, lambda other: other.write_text("second"))
+        assert path.read_text() == "second"
+        with file.open("a") as unfinished:
+            unfinished.write("now complete")
+
+    ckpt._write(path, write)
+    assert path.read_text() == "first, now complete"
+    assert os.listdir(tmp_path) == [path.name]
 
 
 def test_new_folders_symbolic_links_and_permissions(tmp_path):
