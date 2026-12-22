@@ -28,6 +28,10 @@ dependencies = [
     "gdown>=5.0",
     "torch>=2.6",
     "torchvision>=0.21",
+    "timm>=1.0.20",
+    "pydantic>=2.7",
+    "pyyaml>=6.0",
+    "safetensors>=0.4.3",
 ]
 
 [project.optional-dependencies]
@@ -97,6 +101,8 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # Star imports and re-exports in package __init__.py (F403/F405/F401)
 "pi_torchreid/__init__.py" = ["F401"]
+"pi_torchreid/backbones/__init__.py" = ["F401"]
+"pi_torchreid/heads/__init__.py" = ["F401"]
 "pi_torchreid/models/__init__.py" = ["F403", "F405", "F401"]
 "pi_torchreid/data/__init__.py" = ["F403", "F405", "F401"]
 "pi_torchreid/data/datasets/__init__.py" = ["F401"]

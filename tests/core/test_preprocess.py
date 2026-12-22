@@ -1,0 +1,73 @@
+from dataclasses import asdict
+import json
+
+import numpy as np
+from PIL import Image
+import pytest
+import torch
+
+from pi_torchreid.data.transforms import build_transforms
+from pi_torchreid.preprocess import Preprocess
+
+
+@pytest.fixture
+def image():
+    return Image.fromarray(np.random.default_rng(0).integers(0, 256, (97, 41, 3), dtype=np.uint8))
+
+
+def test_matches_the_old_evaluation_pipeline(image):
+    _, old = build_transforms(256, 128)
+    assert torch.equal(Preprocess((256, 128))(image), old(image))
+
+
+def test_resize_gives_uint8_at_the_input_size(image):
+    preprocess = Preprocess((64, 48), interpolation="bicubic")
+    tensor = torch.from_numpy(np.array(image)).permute(2, 0, 1)
+    for source in (image, image.convert("L"), image.convert("RGBA"), tensor):
+        resized = preprocess.resize(source)
+        assert type(resized) is torch.Tensor
+        assert resized.dtype == torch.uint8
+        assert resized.shape == (3, 64, 48)
+
+
+def test_whole_image_is_kept():
+    left_black = np.full((100, 100, 3), 255, dtype=np.uint8)
+    left_black[:, :10] = 0
+    resized = Preprocess((40, 40)).resize(Image.fromarray(left_black))
+    assert resized[:, :, 0].max() == 0
+
+
+def test_normalize_works_on_a_batch(image):
+    preprocess = Preprocess((32, 16), mean=(0.5, 0.5, 0.5), std=(0.5, 0.5, 0.5))
+    images = torch.stack([preprocess.resize(image), torch.full((3, 32, 16), 255, dtype=torch.uint8)])
+    batch = preprocess.normalize(images)
+    assert torch.equal(batch[0], preprocess(image))
+    assert torch.equal(batch[1], torch.ones(3, 32, 16))
+    assert images.dtype == torch.uint8
+
+
+def test_survives_json():
+    preprocess = Preprocess((224, 224), mean=(0.5, 0.4, 0.3), std=(0.1, 0.2, 0.3), interpolation="bicubic")
+    assert Preprocess(**json.loads(json.dumps(asdict(preprocess)))) == preprocess
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"size": (256,)},
+        {"size": (256, 0)},
+        {"size": (8, 8), "mean": (0.5,)},
+        {"size": (8, 8), "std": (0.1, 0.0, 0.1)},
+        {"size": (8, 8), "interpolation": "cubic"},
+    ],
+)
+def test_wrong_values_are_errors(values):
+    with pytest.raises(ValueError):
+        Preprocess(**values)
+
+
+def test_tensor_layout_is_checked():
+    with pytest.raises(ValueError, match="uint8"):
+        Preprocess((8, 8)).resize(torch.rand(3, 8, 8))
+    with pytest.raises(ValueError, match="uint8"):
+        Preprocess((8, 8)).resize(torch.zeros(8, 8, 3, dtype=torch.uint8))
