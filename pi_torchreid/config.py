@@ -7,11 +7,21 @@ does not know.
 """
 
 from collections.abc import Iterable
+import math
 from pathlib import Path
 import re
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, PositiveInt, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    PositiveFloat,
+    PositiveInt,
+    field_validator,
+    model_validator,
+)
 import yaml
 
 __all__ = [
@@ -41,10 +51,30 @@ class _Section(BaseModel):
     model_config = ConfigDict(extra="forbid", validate_assignment=True, allow_inf_nan=False)
 
 
+def _plain_option(value: Any) -> Any:
+    """Allows only what JSON can hold, because configs are saved as JSON in checkpoints.
+
+    Tuples become lists now, so that a component gets the same when it is rebuilt from a file.
+    """
+    if isinstance(value, dict):
+        for key in value:
+            if not isinstance(key, str):
+                raise ValueError(f"keys must be text, got {key!r}; quote it")
+        return {key: _plain_option(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain_option(item) for item in value]
+    if value is None or isinstance(value, (str, int)) or (isinstance(value, float) and math.isfinite(value)):
+        return value
+    raise ValueError(
+        f"options must be finite numbers, text, booleans, None, or lists and mappings of these, got {value!r}"
+    )
+
+
 class ComponentConfig(_Section):
     """A component chosen by name. Undeclared keys are its constructor's options."""
 
     model_config = ConfigDict(extra="allow")
+    __pydantic_extra__: dict[str, Annotated[Any, AfterValidator(_plain_option)]]
 
     name: str
 
@@ -54,7 +84,7 @@ class ComponentConfig(_Section):
 
 
 class BackboneConfig(ComponentConfig):
-    pass
+    name: str = "timm"
 
 
 class HeadConfig(ComponentConfig):
@@ -87,7 +117,7 @@ class SamplerConfig(ComponentConfig):
 class ModelConfig(_Section):
     init: str = "pretrained"  # or "random", or a .safetensors file to fine-tune
     input_size: tuple[PositiveInt, PositiveInt] | None = None  # height, width; None is the backbone's native size
-    backbone: BackboneConfig = BackboneConfig(name="timm", model="vit_pe_core_small_patch16_384.fb")
+    backbone: BackboneConfig = BackboneConfig(model="vit_pe_core_small_patch16_384.fb")
     head: HeadConfig = HeadConfig()
 
     @field_validator("init")
@@ -177,12 +207,14 @@ def load_config(path: str | Path, overrides: Iterable[str] = ()) -> Config:
 
 
 def apply_overrides(data: dict[str, Any], overrides: Iterable[str]) -> dict[str, Any]:
-    """Applies overrides such as ``optim.lr=3e-4`` to ``data``, in place, and returns it.
+    """Returns a copy of ``data`` with overrides such as ``optim.lr=3e-4`` applied.
 
     Values are read as YAML. A number in the path is a position in a list, as in
-    ``losses.1.margin=0.5``. Keys that are missing are added, so that validation can
-    report a misspelt one together with the rest.
+    ``losses.1.margin=0.5``, which must be in ``data``: default lists are not. Other keys
+    that are missing are added, so that validation can report a misspelt one together with
+    the rest.
     """
+    data = _separate(data)
     for override in overrides:
         path, separator, text = override.partition("=")
         keys = path.split(".")
@@ -197,6 +229,11 @@ def apply_overrides(data: dict[str, Any], overrides: Iterable[str]) -> dict[str,
                 if not key.isdecimal() or int(key) >= len(node):
                     raise ValueError(f"{override!r}: {parent} is a list of {len(node)}, so {key!r} is not in it")
                 key = int(key)
+            elif parent and not node and key.isdecimal():
+                raise ValueError(
+                    f"{override!r}: {parent} is not in the config file, and items of a default list cannot be "
+                    f"changed one by one. Give the whole list, in the file or as {parent}=[...]"
+                )
             elif not isinstance(node, dict):
                 raise ValueError(f"{override!r}: {parent} is {node!r}, which has no keys")
             if depth == len(keys) - 1:
@@ -211,8 +248,33 @@ def apply_overrides(data: dict[str, Any], overrides: Iterable[str]) -> dict[str,
     return data
 
 
+def _separate(value: Any) -> Any:
+    """Copies nested data. Unlike ``deepcopy``, it gives each YAML alias a copy of its own."""
+    if isinstance(value, dict):
+        return {key: _separate(item) for key, item in value.items()}
+    return [_separate(item) for item in value] if isinstance(value, list) else value
+
+
 class _Loader(yaml.SafeLoader):
-    """Safe YAML that also reads ``3e-4`` and ``1.5e3`` as numbers, which PyYAML does not."""
+    """Safe YAML that also reads ``3e-4`` and ``1.5e3`` as numbers, and refuses repeated keys.
+
+    PyYAML reads the former as text, and keeps only the last of the latter.
+    """
+
+    # Checked here because construct_mapping also sees keys merged with "<<", which may repeat.
+    def compose_mapping_node(self, anchor: str | None) -> yaml.MappingNode:
+        node = super().compose_mapping_node(anchor)
+        lines: dict[tuple[str, str], int] = {}
+        for key, _ in node.value:
+            if isinstance(key, yaml.ScalarNode):
+                line = key.start_mark.line + 1
+                if (key.tag, key.value) in lines:
+                    first = lines[key.tag, key.value]
+                    raise yaml.composer.ComposerError(
+                        None, None, f"{key.value!r} is given twice, first on line {first}", key.start_mark
+                    )
+                lines[key.tag, key.value] = line
+        return node
 
 
 _Loader.add_implicit_resolver(

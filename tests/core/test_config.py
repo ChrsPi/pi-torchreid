@@ -1,5 +1,6 @@
 from pydantic import ValidationError
 import pytest
+import yaml
 
 from pi_torchreid.config import Config, apply_overrides, load_config
 
@@ -121,7 +122,6 @@ def test_misspelt_override_is_an_error(load):
         "model: {init: pretraned}",
         "model: {input_size: [256]}",
         "model: {input_size: [256, 0]}",
-        "model: {backbone: {model: x}}",
         "optim: {lr: fast}",
         "optim: {lr: .inf}",
         "optim: {layer_decay: 1.5}",
@@ -135,6 +135,58 @@ def test_misspelt_override_is_an_error(load):
 def test_wrong_values_are_errors(load, text):
     with pytest.raises(ValidationError):
         load(text)
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        (".inf", "finite numbers.*got inf"),
+        (".nan", "finite numbers.*got nan"),
+        ("2020-01-01", r"got datetime.date\(2020, 1, 1\)"),
+        ("{a: [1, {b: -.inf}]}", "got -inf"),
+        ("{a: {1: 2}}", "keys must be text, got 1"),
+    ],
+)
+def test_options_that_json_would_change_are_errors(load, value, message):
+    with pytest.raises(ValidationError, match=rf"(?s)model\.head\.scale\n.*{message}"):
+        load(f"model: {{head: {{name: x, scale: {value}}}}}")
+    with pytest.raises(ValidationError, match=message):
+        load("", f"optim.scale={value}")
+
+
+def test_options_are_checked_when_assigned():
+    config = Config()
+    config.optim.eps = 1e-6
+    config.optim.betas = (0.9, 0.99)
+    assert config.optim.options == {"eps": 1e-6, "betas": [0.9, 0.99]}  # a list, as after saving
+    assert Config.model_validate_json(config.model_dump_json()) == config
+    with pytest.raises(ValidationError, match="finite"):
+        config.optim.eps = float("inf")
+
+
+@pytest.mark.parametrize(
+    ("text", "key", "lines"),
+    [
+        ("train: {epochs: 1}\neval: {}\ntrain: {seed: 3}", "train", (1, 3)),
+        ("train:\n  epochs: 1\n  epochs: 2", "epochs", (2, 3)),
+        ("losses:\n- {name: x, d: {a: 1, 'a': 2}}", "a", (2, 2)),
+    ],
+)
+def test_repeated_keys_are_errors(load, text, key, lines):
+    with pytest.raises(
+        yaml.YAMLError, match=rf"(?s)'{key}' is given twice, first on line {lines[0]}\n.*line {lines[1]},"
+    ):
+        load(text)
+
+
+def test_merged_keys_may_be_replaced(load):
+    text = """
+data:
+  train: [&a {name: x, k: 1}]
+  test: [&b {<<: *a, k: 2}, {<<: *b, k: 3}]
+"""
+    config = load(text)
+    assert [dataset.options for dataset in config.data.test] == [{"k": 2}, {"k": 3}]
 
 
 def test_unknown_attribute_cannot_be_set():
@@ -168,6 +220,20 @@ def test_overrides_add_missing_sections(load):
     assert config.train.epochs == 3
     assert (config.model.head.name, config.model.head.options) == ("bnneck", {"parts": 4})
     assert config.model.init == "runs/a=b.safetensors"
+    backbone = load("", "model.backbone.model=vit_small_patch16_224").model.backbone
+    assert (backbone.name, backbone.options) == ("timm", {"model": "vit_small_patch16_224"})
+
+
+@pytest.mark.parametrize("text", ["", "losses:"])
+def test_item_of_a_default_list_cannot_be_overridden(load, text):
+    with pytest.raises(ValueError, match=r"losses is not in the config file.*losses=\[\.\.\.\]"):
+        load(text, "losses.1.margin=0.5")
+
+
+def test_override_changes_one_use_of_an_alias(load):
+    config = load("data: {train: &d [{name: a}, {name: b}], test: *d}", "data.train.0.name=c")
+    assert [dataset.name for dataset in config.data.train] == ["c", "b"]
+    assert [dataset.name for dataset in config.data.test] == ["a", "b"]
 
 
 @pytest.mark.parametrize(
@@ -186,8 +252,10 @@ def test_impossible_overrides_are_errors(load, override, message):
         load(EXAMPLE, override)
 
 
-def test_apply_overrides_replaces_a_list_item():
-    assert apply_overrides({"a": [1, 2]}, ["a.1=3e1"]) == {"a": [1, 30.0]}
+def test_apply_overrides_replaces_a_list_item_in_a_copy():
+    data = {"a": [1, 2]}
+    assert apply_overrides(data, ["a.1=3e1"]) == {"a": [1, 30.0]}
+    assert data == {"a": [1, 2]}
 
 
 def test_file_must_hold_a_mapping(load):

@@ -129,3 +129,40 @@ def test_broken_plugin_is_named_at_every_lookup(shapes, install):
             shapes.get("box")
         assert isinstance(error.value.__cause__, ImportError)
     assert calls == [1]
+
+
+@pytest.mark.parametrize("interruption", [KeyboardInterrupt, SystemExit])
+def test_interrupted_plugin_stops_now_and_is_named_later(shapes, install, interruption):
+    def interrupt():
+        raise interruption
+
+    install(FakePlugin("slow", interrupt), FakePlugin("next", lambda: None))
+    with pytest.raises(interruption):
+        shapes.get("box")
+    with pytest.raises(RuntimeError, match=f"Plugin 'slow' .* failed to load: {interruption.__name__}: \nRestart"):
+        shapes.get("box")
+
+
+def test_provider_is_the_plugin_that_registered_a_name(shapes, install):
+    def register_as(module, name):
+        """Runs a registration in another module."""
+        exec(f"shapes.register({name!r})(dict)", {"__name__": module, "shapes": shapes})
+
+    first = FakePlugin("first", lambda: (register_as("fake.heads", "own"), register_as("second_reid", "dependency")))
+    second = FakePlugin("second", lambda: register_as("sibling_of_second", "sibling"))
+    second.module = "second_reid.plugin"
+    install(first, second)
+    register_as("fake", "by hand")
+    register_as("no_plugin", "notebook")
+    providers = {name: shapes.provider(name) for name in shapes.names()}
+    assert providers == {
+        "own": first,
+        "by hand": first,
+        "dependency": second,  # imported by the first plugin, before its own entry point was loaded
+        "sibling": second,
+        "notebook": None,
+        "box": None,
+    }
+    assert HEADS.provider("bnneck") is None
+    with pytest.raises(ValueError, match="Unknown shape"):
+        shapes.provider("bx")

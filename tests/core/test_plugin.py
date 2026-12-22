@@ -20,12 +20,33 @@ dependencies = ["pi-torchreid"]
 
 [project.entry-points."pi_torchreid.plugins"]
 my_reid = "my_reid"
+
+[tool.setuptools]
+packages = ["my_reid", "my_layers"]
+"""
+
+# A plugin may keep its code in a package that its entry point does not name.
+LAYERS = """
+from torch import nn
+from pi_torchreid import HEADS, ReIDOutput
+
+@HEADS.register("sibling")
+class Sibling(nn.Module):
+    def __init__(self, info, num_classes):
+        super().__init__()
+        self.classifier = nn.Linear(info.pooled_dim, num_classes)
+
+    def forward(self, features):
+        x = features.pooled
+        return ReIDOutput(x, {"global": self.classifier(x)}, {"global": x})
 """
 
 # The head is the example in docs/design/core-api.md.
 PLUGIN = """
 print("importing my_reid")
+from functools import partial
 from torch import nn
+from my_layers import Sibling
 from pi_torchreid import BACKBONES, HEADS, Backbone, BackboneOutput, Preprocess, ReIDOutput
 
 @BACKBONES.register("tiny")
@@ -56,6 +77,9 @@ class AttentionPoolHead(nn.Module):
         pooled = parts.flatten(1)
         embedding = self.bn(pooled)
         return ReIDOutput(embedding, {"global": self.classifier(embedding)}, {"global": pooled})
+
+HEADS.register("own_partial")(partial(AttentionPoolHead, queries=2))
+HEADS.register("sibling_partial")(partial(Sibling))
 """
 
 CONFIG = """
@@ -95,6 +119,23 @@ print("done")
 """
 
 
+SAVE = """
+from pi_torchreid import HEADS, Config, build_model
+from pi_torchreid.checkpoint import load_model, save_model
+
+def plugins_saved_with(backbone, head):
+    backbone = {"name": backbone} if backbone == "tiny" else {"name": backbone, "last_stride": 1}
+    config = Config.model_validate({"model": {"init": "random", "backbone": backbone, "head": {"name": head}}})
+    save_model("model.safetensors", build_model(config.model, 5), config, 5)
+    return load_model("model.safetensors")[1].plugins
+
+for head in HEADS_TO_TRY:
+    assert plugins_saved_with("resnet50", head) == {"my-reid": "0.1"}, head
+assert plugins_saved_with("tiny", "linear") == {"my-reid": "0.1"}
+assert plugins_saved_with("resnet50", "linear") == {}
+"""
+
+
 @pytest.fixture(scope="module")
 def installed_plugin(tmp_path_factory):
     """Installs the plugin into its own directory, never into the running environment."""
@@ -105,6 +146,8 @@ def installed_plugin(tmp_path_factory):
     (source / "my_reid").mkdir()
     (source / "pyproject.toml").write_text(PYPROJECT)
     (source / "my_reid" / "__init__.py").write_text(PLUGIN)
+    (source / "my_layers").mkdir()
+    (source / "my_layers" / "__init__.py").write_text(LAYERS)
     command = [uv, "pip", "install", "--python", sys.executable, "--target", str(target)]
     # Build with the setuptools that is already installed, so that no network is needed.
     subprocess.run([*command, "--offline", "--no-deps", "--no-build-isolation", str(source)], check=True)
@@ -126,6 +169,18 @@ def test_installed_plugin_works_from_a_config(installed_plugin, tmp_path):
 def test_plugin_imported_by_hand_is_not_registered_twice(installed_plugin, tmp_path):
     code = "import my_reid\nfrom pi_torchreid import HEADS\nassert 'attention_pool' in HEADS.names()"
     assert run(code, tmp_path, installed_plugin) == "importing my_reid\n"
+
+
+@pytest.mark.parametrize(
+    ("before", "heads"),
+    [
+        ("", ["attention_pool", "own_partial", "sibling", "sibling_partial"]),
+        ("import my_reid", ["attention_pool", "own_partial", "sibling_partial"]),
+    ],
+    ids=["entry_point", "imported_by_hand"],
+)
+def test_checkpoints_name_the_plugin(installed_plugin, tmp_path, before, heads):
+    run(f"{before}\nHEADS_TO_TRY = {heads}\n{SAVE}", tmp_path, installed_plugin)
 
 
 def test_plugin_is_absent_when_not_installed(tmp_path):

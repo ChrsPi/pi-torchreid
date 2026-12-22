@@ -96,7 +96,7 @@ def save_checkpoint(state, save_dir, is_best=False, remove_module_from_keys=Fals
 
 
 def load_checkpoint(fpath, safe=True):
-    r"""Loads checkpoint.
+    r"""Loads checkpoint, on the CPU: the GPU it was saved from may not exist here.
 
     ``UnicodeDecodeError`` can be well handled, which means
     python2-saved files can be read from python3.
@@ -122,7 +122,6 @@ def load_checkpoint(fpath, safe=True):
     fpath = osp.abspath(osp.expanduser(fpath))
     if not osp.exists(fpath):
         raise FileNotFoundError(f'File is not found at "{fpath}"')
-    map_location = None if torch.cuda.is_available() else "cpu"
     safe_load_error = (
         "Safe checkpoint loading blocked pickle deserialization. "
         "Retry with load_checkpoint(..., safe=False) only for trusted files."
@@ -130,9 +129,9 @@ def load_checkpoint(fpath, safe=True):
     try:
         with _allow_numpy_float32() if safe else nullcontext():
             try:
-                checkpoint = torch.load(fpath, map_location=map_location, weights_only=safe)
+                checkpoint = torch.load(fpath, map_location="cpu", weights_only=safe)
             except UnicodeDecodeError:
-                checkpoint = torch.load(fpath, map_location=map_location, weights_only=safe, encoding="latin1")
+                checkpoint = torch.load(fpath, map_location="cpu", weights_only=safe, encoding="latin1")
     except Exception as error:
         if safe and _is_safe_load_rejection(error):
             raise RuntimeError(safe_load_error) from error

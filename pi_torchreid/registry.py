@@ -15,6 +15,7 @@ imported once, the first time any registry is looked at.
 from collections.abc import Callable
 from importlib.metadata import EntryPoint, entry_points
 import inspect
+import sys
 import threading
 from typing import Any, TypeVar
 
@@ -41,6 +42,7 @@ class _PluginLoader:
         self._started = False
         self._loaded: list[EntryPoint] = []
         self._error: RuntimeError | None = None
+        self.loading: EntryPoint | None = None
 
     def load(self) -> tuple[EntryPoint, ...]:
         with self._lock:
@@ -48,15 +50,21 @@ class _PluginLoader:
             if not self._started:
                 self._started = True
                 for plugin in sorted(entry_points(group=PLUGIN_GROUP), key=lambda p: p.name):
+                    self.loading = plugin
                     try:
                         plugin.load()
-                    except Exception as error:
+                    except BaseException as error:
                         package = f"{plugin.dist.name} {plugin.dist.version}" if plugin.dist else "unknown package"
                         self._error = RuntimeError(
-                            f"Plugin {plugin.name!r} ({package}) failed to load: {type(error).__name__}: {error}"
+                            f"Plugin {plugin.name!r} ({package}) failed to load: {type(error).__name__}: {error}\n"
+                            "Restart Python to try again."
                         )
                         self._error.__cause__ = error
+                        if not isinstance(error, Exception):  # Ctrl-C must still stop the program now
+                            raise
                         break
+                    finally:
+                        self.loading = None
                     self._loaded.append(plugin)
             # A failed plugin may be half registered, so it is reported each time, not retried.
             if self._error is not None:
@@ -81,14 +89,19 @@ class Registry:
     def __init__(self, kind: str) -> None:
         self.kind = kind
         self._factories: dict[str, Callable[..., Any]] = {}
+        # The package that registered each name, and the plugin that was being loaded.
+        self._origins: dict[str, tuple[str, EntryPoint | None]] = {}
 
     def register(self, name: str) -> Callable[[T], T]:
         """Returns a decorator that adds a class or function under ``name``."""
+        # The factory's own module would not do: it can be a partial, or another package's class.
+        package = sys._getframe(1).f_globals.get("__name__", "").partition(".")[0]
 
         def decorator(factory: T) -> T:
             if name in self._factories:
                 raise ValueError(f"{self.kind} {name!r} is already registered, by {_describe(self._factories[name])}")
             self._factories[name] = factory
+            self._origins[name] = package, _plugins.loading
             return factory
 
         return decorator
@@ -115,6 +128,16 @@ class Registry:
             accepted = ", ".join(str(p) for p in list(signature.parameters.values())[len(args) :])
             raise TypeError(f"Cannot build {self.kind} {name!r}: {error}. Options: {accepted or 'none'}") from None
         return factory(*args, **options)
+
+    def provider(self, name: str) -> EntryPoint | None:
+        """Returns the installed plugin that registered ``name``, or None if there is none."""
+        self.get(name)
+        package, loaded_by = self._origins.get(name, ("", None))
+        # A plugin that was imported by hand, or by another plugin, is known by its package.
+        same_package = [plugin for plugin in load_plugins() if plugin.module.partition(".")[0] == package]
+        if same_package and not any(plugin is loaded_by for plugin in same_package):
+            return same_package[0]
+        return loaded_by
 
     def names(self) -> list[str]:
         """Returns every registered name, sorted."""

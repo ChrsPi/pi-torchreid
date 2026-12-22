@@ -32,11 +32,10 @@ class ReIDModel(nn.Module):
 
 
 def build_model(config: ModelConfig, num_classes: int) -> ReIDModel:
-    """Builds a model from the ``model`` section of a config."""
-    if config.init not in ("pretrained", "random"):
-        # TODO: load the file here once checkpoint.py exists (design step 3).
-        raise NotImplementedError(f"Starting from a file is not available yet: {config.init}")
+    """Builds a model from the ``model`` section of a config.
 
+    If ``init`` is a file, see :func:`pi_torchreid.checkpoint.load_for_finetuning`.
+    """
     backbone = BACKBONES.build(
         config.backbone.name, config.input_size, config.init == "pretrained", **config.backbone.options
     )
@@ -48,7 +47,12 @@ def build_model(config: ModelConfig, num_classes: int) -> ReIDModel:
             f"but its preprocessing gives {backbone.preprocess.size}"
         )
     head = HEADS.build(config.head.name, measure_features(backbone), num_classes, **config.head.options)
-    return ReIDModel(backbone, head)
+    model = ReIDModel(backbone, head)
+    if config.init not in ("pretrained", "random"):
+        from pi_torchreid.checkpoint import load_for_finetuning  # imports this module
+
+        load_for_finetuning(model, config.init)
+    return model
 
 
 def measure_features(backbone: Backbone) -> FeatureInfo:

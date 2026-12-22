@@ -15,9 +15,12 @@ Features:
 - TensorBoard logging, ranked-result and activation-map visualization
 - registration of your own datasets
 
-Planned, not available yet:
+A new core is being built. It can already be used from Python, but not yet from the training script:
 
-- [timm](https://github.com/huggingface/pytorch-image-models) backbones, including vision transformers
+- [timm](https://github.com/huggingface/pytorch-image-models) backbones, including vision transformers, with any head
+- plugins from other packages, checked configs and safe model files
+
+See the [design](docs/design/core-api.md) for how it works and what is still missing.
 
 Documentation is in [docs/](docs): [how-to guide](docs/user_guide.rst), [datasets](docs/datasets.rst), [evaluation](docs/evaluation.rst) and [model zoo](docs/MODEL_ZOO.md). The [original Torchreid documentation](https://kaiyangzhou.github.io/deep-person-reid/) and [tech report](https://arxiv.org/abs/1910.10093) are useful background, but they describe the original library.
 

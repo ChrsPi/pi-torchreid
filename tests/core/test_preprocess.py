@@ -30,6 +30,18 @@ def test_resize_gives_uint8_at_the_input_size(image):
         assert resized.shape == (3, 64, 48)
 
 
+@pytest.mark.parametrize("interpolation", ["bilinear", "bicubic"])
+def test_shrinking_a_tensor_averages_like_pil(interpolation):
+    """Without antialiasing, a fine checkerboard becomes a coarse pattern instead of grey."""
+    board = (np.indices((512, 256)).sum(0) % 2 * 255).astype(np.uint8)
+    board = np.stack([board] * 3, axis=-1)
+    preprocess = Preprocess((60, 28), interpolation=interpolation)
+    from_pil = preprocess.resize(Image.fromarray(board)).int()
+    from_tensor = preprocess.resize(torch.from_numpy(board).permute(2, 0, 1)).int()
+    assert (from_pil - 128).abs().max() < 10
+    assert (from_tensor - from_pil).abs().max() <= 2
+
+
 def test_whole_image_is_kept():
     left_black = np.full((100, 100, 3), 255, dtype=np.uint8)
     left_black[:, :10] = 0

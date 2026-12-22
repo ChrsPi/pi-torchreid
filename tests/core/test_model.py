@@ -2,8 +2,18 @@ import pytest
 import torch
 from torch import nn
 
-from pi_torchreid import BackboneOutput, FeatureInfo, ReIDModel, ReIDOutput, build_model, measure_features
+from pi_torchreid import (
+    BackboneOutput,
+    Config,
+    FeatureInfo,
+    Preprocess,
+    ReIDModel,
+    ReIDOutput,
+    build_model,
+    measure_features,
+)
 from pi_torchreid.backbones import Backbone, weight_decay_groups
+from pi_torchreid.checkpoint import save_model
 from pi_torchreid.config import ModelConfig
 from pi_torchreid.registry import BACKBONES
 
@@ -43,9 +53,22 @@ def test_unknown_component_options_are_errors(toy_components, part):
         build_model(toy_config(**{part: {"name": "toy", "widht": 4}}), num_classes=5)
 
 
-def test_starting_from_a_file_is_not_silently_ignored(toy_components):
-    with pytest.raises(NotImplementedError, match="other.safetensors"):
-        build_model(toy_config(init="other.safetensors"), num_classes=5)
+def test_starting_from_a_file(toy_components, tmp_path):
+    path = tmp_path / "model.safetensors"
+    config = Config(model=toy_config(init="pretrained"))
+    saved = build_model(config.model, num_classes=5)
+    saved.backbone.bn.running_mean.fill_(3)
+    saved.backbone.preprocess = Preprocess((32, 16), mean=(0.5, 0.5, 0.5), interpolation="bicubic")
+    save_model(path, saved, config, 5)
+
+    model = build_model(toy_config(init=str(path), input_size=(48, 24)), num_classes=9)
+    assert model.backbone.pretrained is False  # nothing else is downloaded
+    for name, value in saved.backbone.state_dict().items():
+        assert torch.equal(model.backbone.state_dict()[name], value), name
+    assert model.preprocess == Preprocess((48, 24), mean=(0.5, 0.5, 0.5), interpolation="bicubic")
+    assert model(torch.rand(2, 3, 48, 24)).logits["global"].shape == (2, 9)
+    with pytest.raises(FileNotFoundError):
+        build_model(toy_config(init="missing.safetensors"), num_classes=5)
 
 
 def test_backbone_that_ignores_the_input_size_is_an_error(toy_components, monkeypatch):

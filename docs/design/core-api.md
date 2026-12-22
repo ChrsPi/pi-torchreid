@@ -44,6 +44,7 @@ Measured on one RTX 4070 Ti SUPER (256x128, batch 64, bf16, random weights, mode
 
 - **Small backbones come first.** PE-Core Small is about as fast as ResNet-50. The ViT-B models are roughly 2.5 to 3.5 times slower to train.
 - **Every results table** lists training time to the final result, training and inference throughput, memory, and embedding size. Embedding size drives search cost: `pcb_p6` gives 12,288 numbers per image, a ViT-S gives 384.
+- **Known cost:** the head also computes logits in eval mode, so the output always has the same fields. For PCB this made single-image inference about 10% slower than the old model (4.6 to 5.1 ms) and batches of 64 about 1% slower. Whether extraction may skip the logits is still open, and will be decided in step 5.
 - **`pi-torchreid benchmark`** produces the model figures for any config, including external plugins.
 - **Data loading is part of speed.** The trainer logs the share of time spent waiting for data, because decoding images can easily take longer than a small model's training step.
 - `train.compile: true` turns on `torch.compile`. It is off by default because it delays the start.
@@ -162,7 +163,7 @@ class MyProducts(Dataset):
 pi-torchreid train --config my.yaml model.head.name=attention_pool model.head.queries=6
 ```
 
-Each registry has `register(name)` and `build(name, ...)`. Duplicate names are errors; unknown names list what is available. Installed plugins are imported once, at first lookup. In a notebook, importing the module is enough. A checkpoint records the plugins it needs, but loading one never imports code named inside the file.
+Each registry has `register(name)` and `build(name, ...)`. Duplicate names are errors; unknown names list what is available. Installed plugins are imported once, at first lookup. In a notebook, importing the module is enough. A checkpoint records the plugins that supply its backbone and head, but loading one never imports code named inside the file.
 
 ## Heads and losses
 
@@ -222,9 +223,11 @@ train: {trainer: standard, epochs: 60, batch_size: 64, warmup_epochs: 5, precisi
 eval: {metric: cosine}
 ```
 
-Learning rates are untuned. For a component, keys other than `name` (and a loss's `weight`) go to its constructor, which rejects unknown ones. Our loader must read `3e-4` as a number; PyYAML treats it as text.
+Learning rates are untuned. For a component, keys other than `name` (and a loss's `weight`) go to its constructor, which rejects unknown ones. Our loader must read `3e-4` as a number; PyYAML treats it as text. It also rejects repeated keys, of which PyYAML keeps only the last.
 
-**Fine-tuning from a file:** every backbone tensor must match, which for SigLIP2 and PE-Core includes the input size. Head tensors load where name and shape match, so a different number of identities gets a new classifier. Skipped tensors are logged. Convert old torchreid files first.
+Options must be plain JSON values, because checkpoints store the config as JSON: infinities, dates and mapping keys that are not text are errors, and tuples become lists. An override can change part of a section the file leaves out, but not an item of a default list: `losses.1.margin=0.5` needs `losses` in the file.
+
+**Fine-tuning from a file:** every backbone tensor must match, which for SigLIP2 and PE-Core includes the input size. Head tensors load where name and shape match, so a different number of identities gets a new classifier. Skipped tensors are logged. The model takes mean, std and interpolation from the file, and keeps its own input size. Convert old torchreid files first.
 
 ## Command line
 
@@ -273,7 +276,7 @@ We resize the whole crop and ignore timm's `crop_pct`, since trimming an already
 
 The backbone licence comes from the backbone's `licence` attribute. The weights licence starts empty and must be set before we publish. DINOv3 models print a licence notice: Meta requires derivative works to be shared under its agreement, with a copy included.
 
-**Old torchreid weights.** `load_torchreid(path, arch="pcb_p6")` returns a normal `ReIDModel`. It covers every model we keep: all OSNet variants, `resnet50`, `resnet50_fc512`, `resnet50_ibn_a`, `resnet50_ibn_b`, `pcb_p4` and `pcb_p6`. It uses today's safe loader, moves `classifier.*` (and PCB's `conv5.*`) to the head and the rest to the backbone, and fails on any mismatch. For OSNet, a prototype loaded 13 files (nine ImageNet, four public MSMT17) with embeddings bit-identical to the current code on CPU. The ResNet and PCB mapping has not been prototyped yet.
+**Old torchreid weights.** `load_torchreid(path, arch="pcb_p6")` returns a normal `ReIDModel`. It covers every model we keep: all OSNet variants, `resnet50`, `resnet50_fc512`, `resnet50_ibn_a`, `resnet50_ibn_b`, `pcb_p4` and `pcb_p6`. It uses today's safe loader, moves `classifier.*` (and PCB's `conv5.*`) to the head and the rest to the backbone, and fails on any mismatch. For OSNet, a prototype loaded 13 files (nine ImageNet, four public MSMT17) with embeddings bit-identical to the current code on CPU. The implementation is bit-identical for all fifteen models, in eval and train mode; no public PCB or IBN ResNet ReID files were found to try.
 
 Old files record neither preprocessing nor metric. The loader and `convert` therefore accept input size, mean, std and metric. They default to today's settings (256x128, ImageNet values, Euclidean) and print what was assumed.
 
