@@ -1,19 +1,22 @@
-"""Loading the checkpoints of torchreid and of this library before its new file format."""
+"""Loading and converting the checkpoints of torchreid and of this library before its new file format."""
 
 from dataclasses import replace
 import os
+from pathlib import Path
+from textwrap import shorten
 from typing import Any, Literal
 
 from torch import Tensor
 
 from pi_torchreid.backbones.osnet import VARIANTS
+from pi_torchreid.checkpoint import save_model
 from pi_torchreid.config import Config
 from pi_torchreid.model import ReIDModel, build_model
 from pi_torchreid.preprocess import IMAGENET_MEAN, IMAGENET_STD
 from pi_torchreid.utils.logging_config import logger
 from pi_torchreid.utils.torchtools import load_checkpoint
 
-__all__ = ["ARCHITECTURES", "load_torchreid", "read_torchreid"]
+__all__ = ["ARCHITECTURES", "convert_torchreid", "load_torchreid", "read_torchreid"]
 
 # torchreid name -> today's backbone and head
 _LINEAR = {"name": "linear"}
@@ -32,6 +35,22 @@ DEFAULTS: dict[str, Any] = {
     "std": IMAGENET_STD,
     "metric": "euclidean",
 }
+
+
+def convert_torchreid(path: str | os.PathLike[str], arch: str, out: str | os.PathLike[str], **settings: Any) -> None:
+    """Writes an old checkpoint as a ``model.safetensors``, for every use of a new one.
+
+    Takes the settings of :func:`read_torchreid`. The new file names no training data, results
+    or licence of the weights, because the old one does not record them.
+
+    Raises:
+        ValueError: if ``out`` does not end in ``.safetensors``, which also protects the old file.
+    """
+    if Path(out).suffix != ".safetensors":
+        raise ValueError(f"The new file must end in .safetensors, got {os.fspath(out)!r}")
+    model, config, num_classes = read_torchreid(path, arch, **settings)
+    save_model(out, model, config, num_classes)
+    logger.info("Wrote %s: %s with %d classes, compared by %s distance", out, arch, num_classes, config.eval.metric)
 
 
 def load_torchreid(path: str | os.PathLike[str], arch: str, **settings: Any) -> ReIDModel:
@@ -88,7 +107,8 @@ def read_torchreid(
             {("head." if name.startswith(head_prefixes) else "backbone.") + name: x for name, x in weights.items()}
         )
     except RuntimeError as error:
-        raise ValueError(f"{path} is not a {arch!r} checkpoint: {error}") from error
+        reason = shorten(str(error).partition("\n")[2], 300, placeholder=" ...")  # it can name hundreds of tensors
+        raise ValueError(f"{path} is not a {arch!r} checkpoint, but perhaps one of another model. {reason}") from error
     model.backbone.preprocess = replace(model.preprocess, mean=used["mean"], std=used["std"])
 
     assumed = ", ".join(f"{name}={used[name]}" for name, value in given.items() if value is None)
@@ -98,7 +118,18 @@ def read_torchreid(
 
 
 def _read_weights(path: str | os.PathLike[str]) -> dict[str, Tensor]:
-    checkpoint = load_checkpoint(os.fspath(path))
+    if Path(path).suffix == ".safetensors":
+        raise ValueError(f"{path} is not an old checkpoint. A model.safetensors of this library needs no conversion")
+    try:
+        checkpoint = load_checkpoint(os.fspath(path))
+    except OSError:
+        raise
+    except Exception as error:
+        # Without the text of the error, which advises unsafe loading.
+        raise ValueError(
+            f"{path} is not a readable torchreid checkpoint. It may be damaged, or hold more than weights, which is "
+            "not loaded because it could run code"
+        ) from error
     if isinstance(checkpoint, dict):
         checkpoint = checkpoint.get("state_dict", checkpoint)
     if not isinstance(checkpoint, dict) or not all(isinstance(value, Tensor) for value in checkpoint.values()):

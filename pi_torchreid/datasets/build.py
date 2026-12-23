@@ -176,8 +176,11 @@ def _same_random_numbers() -> Iterator[None]:
 def _build(entry: DatasetConfig, root: str) -> Dataset:
     # A dataset is built once to train on and once to test on, and again when a run is resumed.
     # If it splits its images at random, each time must give the same split.
-    with _same_random_numbers():
-        dataset = DATASETS.build(entry.name, os.path.expanduser(root), **entry.options)
+    try:
+        with _same_random_numbers():
+            dataset = DATASETS.build(entry.name, os.path.expanduser(root), **entry.options)
+    except FileNotFoundError as error:
+        raise FileNotFoundError(f"{error}\nDatasets are searched for in data.root, which is {root}") from error
     if not isinstance(dataset, Dataset):
         raise TypeError(f"Dataset {entry.name!r} must extend pi_torchreid.Dataset, got {type(dataset).__name__}")
     for part in ("train", "query", "gallery"):

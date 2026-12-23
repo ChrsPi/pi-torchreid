@@ -1,0 +1,30 @@
+# OSNet x1.0 on Market-1501, with cross-entropy loss only.
+#
+# A starting point that is not tuned yet: no accuracy is known. The settings are those of
+# torchreid's configs/im_osnet_x1_0_softmax_256x128_amsgrad_cosine.yaml, by the author of
+# OSNet (Zhou et al., Omni-Scale Feature Learning for Person Re-Identification, ICCV 2019),
+# except that:
+# - torchreid trained in fp32, which train.precision=fp32 brings back;
+# - this library spares biases and normalisation weights from weight decay, and lowers the
+#   learning rate at every step instead of every epoch.
+model:
+  input_size: [256, 128]
+  backbone: {name: osnet_x1_0}
+  head: {name: linear}
+losses:
+  - {name: cross_entropy, label_smoothing: 0.1}
+data:
+  train: [market1501]
+  test: [market1501]
+  sampler: {name: random}
+  transforms:
+    - {name: RandomHorizontalFlip}
+    - {name: random_erase, p: 0.5}
+optim: {name: Adam, amsgrad: true, lr: 1.5e-3, weight_decay: 5.0e-4}
+train:
+  epochs: 250
+  batch_size: 64
+  warmup_epochs: 0
+  freeze_backbone_epochs: 10
+  schedule: {name: cosine}
+eval: {metric: euclidean}

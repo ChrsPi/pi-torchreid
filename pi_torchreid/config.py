@@ -10,7 +10,7 @@ from collections.abc import Iterable
 import math
 from pathlib import Path
 import re
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, TextIO
 
 from pydantic import (
     AfterValidator,
@@ -43,8 +43,12 @@ __all__ = [
     "TrainDatasetConfig",
     "apply_overrides",
     "load_config",
+    "recipe_names",
     "save_config",
 ]
+
+_RECIPES = Path(__file__).parent / "recipes"
+_LIST_HINT = "Write a list without spaces or in quotes, as in 'data.test=[msmt17, market1501]'"
 
 NonNegativeFloat = Annotated[float, Field(ge=0)]
 NonNegativeInt = Annotated[int, Field(ge=0)]
@@ -202,13 +206,33 @@ class Config(_Section):
     eval: EvalConfig = EvalConfig()
 
 
+def recipe_names() -> list[str]:
+    """Returns the names of the configs that come with the library, sorted."""
+    return sorted(file.stem for file in _RECIPES.glob("*.yaml"))
+
+
 def load_config(path: str | Path, overrides: Iterable[str] = ()) -> Config:
     """Reads a YAML file and applies ``key.path=value`` overrides to it.
 
+    Args:
+        path: a file, or the name of a recipe that comes with the library, such as
+            ``market1501_resnet50``. If there are both, the file is read.
+
     Raises:
+        FileNotFoundError: if there is neither. The message lists the recipes.
         pydantic.ValidationError: naming each key that is unknown or has a wrong value.
     """
-    data = _parse_yaml(Path(path).read_text(encoding="utf-8"))
+    file = Path(path)
+    if not file.is_file():
+        names = recipe_names()
+        if str(path) not in names:
+            raise FileNotFoundError(f"There is no config file {path}, and no recipe of that name: {', '.join(names)}")
+        file = _RECIPES / f"{path}.yaml"
+    try:
+        with open(file, encoding="utf-8") as stream:  # given the stream, YAML errors name the file
+            data = _parse_yaml(stream)
+    except UnicodeDecodeError as error:
+        raise ValueError(f"{path} is not a YAML file, because it is not text") from error
     if data is None:
         data = {}
     if not isinstance(data, dict):
@@ -238,8 +262,13 @@ def apply_overrides(data: dict[str, Any], overrides: Iterable[str]) -> dict[str,
         path, separator, text = override.partition("=")
         keys = path.split(".")
         if not separator or not all(keys):
-            raise ValueError(f"Overrides look like key.path=value, got {override!r}")
-        value = _parse_yaml(text)
+            raise ValueError(f"Overrides look like key.path=value, got {override!r}. {_LIST_HINT}")
+        try:
+            value = _parse_yaml(text)
+        except yaml.MarkedYAMLError as error:
+            raise ValueError(
+                f"{override!r}: what follows the = is not valid YAML: {error.problem}. {_LIST_HINT}"
+            ) from error
 
         node: Any = data
         for depth, key in enumerate(keys):
@@ -308,5 +337,5 @@ for _class in (_Loader, _Dumper):
     )
 
 
-def _parse_yaml(text: str) -> Any:
+def _parse_yaml(text: str | TextIO) -> Any:
     return yaml.load(text, _Loader)

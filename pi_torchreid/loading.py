@@ -12,6 +12,8 @@ generator for each iteration unless it is given a generator of its own.
 
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
+import sys
+from typing import Any
 import weakref
 
 from PIL import Image
@@ -150,4 +152,19 @@ def _data_loader(
         pin_memory=pin_memory,
         persistent_workers=keep_workers and workers > 0,
         generator=torch.Generator(),  # otherwise each iteration draws from the global one
+        worker_init_fn=_ignore_lost_connections,
     )
+
+
+def _ignore_lost_connections(_worker: int) -> None:
+    """Keeps a worker quiet if the main process stops, as after Ctrl-C, while it receives a batch.
+
+    Python's multiprocessing would show the lost connection as an error, with a traceback.
+    """
+    show = sys.excepthook
+
+    def show_others(kind: type[BaseException], error: BaseException, trace: Any) -> None:
+        if not issubclass(kind, (EOFError, ConnectionError)):
+            show(kind, error, trace)
+
+    sys.excepthook = show_others

@@ -8,9 +8,9 @@ import torch
 
 from pi_torchreid import BACKBONES, HEADS, Preprocess, build_model, measure_features, models
 from pi_torchreid._init import init_weights
-from pi_torchreid.checkpoint import load_model, save_model
+from pi_torchreid.checkpoint import load_model
 from pi_torchreid.config import ModelConfig
-from pi_torchreid.legacy import ARCHITECTURES, load_torchreid, read_torchreid
+from pi_torchreid.legacy import ARCHITECTURES, convert_torchreid, load_torchreid, read_torchreid
 
 SIZE = (96, 48)
 NUM_CLASSES = 7
@@ -176,13 +176,12 @@ def test_conversion_to_the_new_format(tmp_path):
     old = old_model("pcb_p4").eval()
     path = save(old.state_dict(), tmp_path)
     settings = {"input_size": SIZE, "mean": (0.5, 0.5, 0.5), "std": (0.25, 0.25, 0.25)}
-    model, config, num_classes = read_torchreid(path, "pcb_p4", **settings)
-    save_model(tmp_path / "new.safetensors", model, config, num_classes)
+    convert_torchreid(path, "pcb_p4", tmp_path / "new.safetensors", **settings)
     converted, header = load_model(tmp_path / "new.safetensors")
     images = torch.randn(2, 3, *SIZE)
     assert torch.equal(converted(images).embedding, old(images))
-    assert converted.preprocess == model.preprocess
-    assert (header.metric, header.num_classes) == ("euclidean", NUM_CLASSES)
+    assert converted.preprocess == Preprocess(SIZE, settings["mean"], settings["std"])
+    assert (header.metric, header.num_classes, header.training_data) == ("euclidean", NUM_CLASSES, [])
 
 
 @pytest.mark.parametrize(
@@ -221,6 +220,6 @@ class Unsafe:
 
 
 def test_files_that_could_run_code_are_refused(tmp_path, capsys):
-    with pytest.raises(RuntimeError, match="[Ss]afe"):
+    with pytest.raises(ValueError, match="could run code"):
         load_torchreid(save({"state_dict": {}, "extra": Unsafe()}, tmp_path), "resnet50")
     assert "must not run" not in capsys.readouterr().out

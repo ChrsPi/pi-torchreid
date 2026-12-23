@@ -2,7 +2,7 @@
 
 Pi-Torchreid is a general object re-identification library for [PyTorch](https://pytorch.org/), released under the MIT license. It continues [Torchreid](https://github.com/KaiyangZhou/deep-person-reid) by Kaiyang Zhou, the library behind [Omni-Scale Feature Learning for Person Re-Identification (ICCV'19)](https://arxiv.org/abs/1905.00953), and is developed independently of it. Most of the bundled datasets and pretrained weights are for person re-ID.
 
-It is not a drop-in replacement for Torchreid: the package is called `pi_torchreid`, and old APIs and configs may change. Existing Torchreid OSNet weights still load.
+It is not a drop-in replacement for Torchreid: the package is called `pi_torchreid`, and old APIs and configs may change. Existing Torchreid weights of the models below still load.
 
 Features:
 
@@ -15,45 +15,24 @@ Features:
 - TensorBoard logging, ranked-result and activation-map visualization
 - registration of your own datasets
 
-A new core is being built. It can already be used from Python, but not yet from the training script:
+A new core is being built, and will replace the training script and the Python API described below. It has its own command, `pi-torchreid`:
 
 - [timm](https://github.com/huggingface/pytorch-image-models) backbones, including vision transformers, with any head
 - plugins from other packages, checked configs and safe model files
 
-See the [design](docs/design/core-api.md) for how it works and what is still missing.
+```bash
+pi-torchreid list recipes                                             # configs that come with the library
+pi-torchreid train --config market1501_pe_core_s16 data.root=reid-data
+pi-torchreid train --resume runs/market1501_pe_core_s16/last.pt       # after an interruption
+pi-torchreid eval --weights runs/market1501_pe_core_s16/model.safetensors data.root=reid-data
+pi-torchreid extract --weights runs/market1501_pe_core_s16/model.safetensors --images crops/ --out features.npz
+```
 
-Documentation is in [docs/](docs): [how-to guide](docs/user_guide.rst), [datasets](docs/datasets.rst), [evaluation](docs/evaluation.rst) and [model zoo](docs/MODEL_ZOO.md). The [original Torchreid documentation](https://kaiyangzhou.github.io/deep-person-reid/) and [tech report](https://arxiv.org/abs/1910.10093) are useful background, but they describe the original library.
+In a clone, start it with `uv run pi-torchreid`. The recipes are starting points that are not tuned yet. See the [design](docs/design/core-api.md) for how it works and what is still missing.
+
+The [changelog](CHANGELOG.md) lists what changed since Torchreid. Documentation is in [docs/](docs): [how-to guide](docs/user_guide.rst), [datasets](docs/datasets.rst), [evaluation](docs/evaluation.rst) and [model zoo](docs/MODEL_ZOO.md). The [original Torchreid documentation](https://kaiyangzhou.github.io/deep-person-reid/) and [tech report](https://arxiv.org/abs/1910.10093) are useful background, but they describe the original library.
 
 The original OSNet weights are also on [Hugging Face](https://huggingface.co/kaiyangzhou/osnet). [projects/](projects) contains research code built on the library.
-
-
-## Torchreid history
-
-These are the release notes of the original Torchreid, up to the version this library started from. "We" is its original author.
-
-- [Aug 2022] We have added model export capabilities to the following frameworks: ONNX, OpenVINO and TFLite. The export script can be found [here](https://github.com/KaiyangZhou/deep-person-reid/blob/master/tools/export.py).
-- [Aug 2021] We have released the ImageNet-pretrained models of ``osnet_ain_x0_75``, ``osnet_ain_x0_5`` and ``osnet_ain_x0_25``. The pretraining setup follows [pycls](https://github.com/facebookresearch/pycls/blob/master/configs/archive/imagenet/resnet/R-50-1x64d_step_8gpu.yaml).
-- [Apr 2021] We have updated the appendix in the [TPAMI version of OSNet](https://arxiv.org/abs/1910.06827v5) to include results in the multi-source domain generalization setting. The trained models can be found in the [Model Zoo](https://kaiyangzhou.github.io/deep-person-reid/MODEL_ZOO.html).
-- [Apr 2021] We have added a script to automate the process of calculating average results over multiple splits. For more details please see ``tools/parse_test_res.py``.
-- [Apr 2021] ``v1.4.0``: We added the person search dataset, [CUHK-SYSU](http://www.ee.cuhk.edu.hk/~xgwang/PS/dataset.html).  Please see the [documentation](https://kaiyangzhou.github.io/deep-person-reid/) regarding how to download the dataset (it contains cropped person images).
-- [Apr 2021] All models in the model zoo have been moved to google drive. Please raise an issue if any model's performance is inconsistent with the numbers shown in the model zoo page (could be caused by wrong links).
-- [Mar 2021] [OSNet](https://arxiv.org/abs/1910.06827) will appear in the TPAMI journal! Compared with the conference version, which focuses on discriminative feature learning using the omni-scale building block, this journal extension further considers generalizable feature learning by integrating [instance normalization layers](https://arxiv.org/abs/1607.08022) with the OSNet architecture. We hope this journal paper can motivate more future work to taclke the generalization issue in cross-dataset re-ID.
-- [Mar 2021] Generalization across domains (datasets) in person re-ID is crucial in real-world applications, which is closely related to the topic of *domain generalization*. Interested in learning how the field of domain generalization has developed over the last decade? Check our recent survey in this topic at https://arxiv.org/abs/2103.02503, with coverage on the history, datasets, related problems, methodologies, potential directions, and so on (*methods designed for generalizable re-ID are also covered*!).
-- [Feb 2021] ``v1.3.6`` Added [University-1652](https://dl.acm.org/doi/abs/10.1145/3394171.3413896), a new dataset for multi-view multi-source geo-localization (credit to [Zhedong Zheng](https://github.com/layumi)).
-- [Feb 2021] ``v1.3.5``: Now the [cython code](https://github.com/KaiyangZhou/deep-person-reid/pull/412) works on Windows (credit to [lablabla](https://github.com/lablabla)).
-- [Jan 2021] Our recent work, [MixStyle](https://openreview.net/forum?id=6xHJ37MVxxp) (mixing instance-level feature statistics of samples of different domains for improving domain generalization), has been accepted to ICLR'21. The code has been released at https://github.com/KaiyangZhou/mixstyle-release where the person re-ID part is based on Torchreid.
-- [Jan 2021] A new evaluation metric called `mean Inverse Negative Penalty (mINP)` for person re-ID has been introduced in [Deep Learning for Person Re-identification: A Survey and Outlook (TPAMI 2021)](https://arxiv.org/abs/2001.04193). Their code can be accessed at [https://github.com/mangye16/ReID-Survey](https://github.com/mangye16/ReID-Survey).
-- [Aug 2020] ``v1.3.3``: Fixed bug in ``visrank`` (caused by not unpacking ``dsetid``).
-- [Aug 2020] ``v1.3.2``: Added ``_junk_pids`` to ``grid`` and ``prid``. This avoids using mislabeled gallery images for training when setting ``combineall=True``.
-- [Aug 2020] ``v1.3.0``: (1) Added ``dsetid`` to the existing 3-tuple data source, resulting in ``(impath, pid, camid, dsetid)``. This variable denotes the dataset ID and is useful when combining multiple datasets for training (as a dataset indicator). E.g., when combining ``market1501`` and ``cuhk03``, the former will be assigned ``dsetid=0`` while the latter will be assigned ``dsetid=1``. (2) Added ``RandomDatasetSampler``. Analogous to ``RandomDomainSampler``, ``RandomDatasetSampler`` samples a certain number of images (``batch_size // num_datasets``) from each of specified datasets (the amount is determined by ``num_datasets``).
-- [Aug 2020] ``v1.2.6``: Added ``RandomDomainSampler`` (it samples ``num_cams`` cameras each with ``batch_size // num_cams`` images to form a mini-batch).
-- [Jun 2020] ``v1.2.5``: (1) Dataloader's output from ``__getitem__`` has been changed from ``list`` to ``dict``. Previously, an element, e.g. image tensor, was fetched with ``imgs=data[0]``. Now it should be obtained by ``imgs=data['img']``. See this [commit](https://github.com/KaiyangZhou/deep-person-reid/commit/aefe335d68f39a20160860e6d14c2d34f539b8a5) for detailed changes. (2) Added ``k_tfm`` as an option to image data loader, which allows data augmentation to be applied ``k_tfm`` times *independently* to an image. If ``k_tfm > 1``, ``imgs=data['img']`` returns a list with ``k_tfm`` image tensors.
-- [May 2020] Added the person attribute recognition code used in [Omni-Scale Feature Learning for Person Re-Identification (ICCV'19)](https://arxiv.org/abs/1905.00953). See ``projects/attribute_recognition/``.
-- [May 2020] ``v1.2.1``: Added a simple API for feature extraction (``pi_torchreid/utils/feature_extractor.py``). See the [documentation](https://kaiyangzhou.github.io/deep-person-reid/user_guide.html) for the instruction.
-- [Apr 2020] Code for reproducing the experiments of [deep mutual learning](https://zpascal.net/cvpr2018/Zhang_Deep_Mutual_Learning_CVPR_2018_paper.pdf) in the [OSNet paper](https://arxiv.org/pdf/1905.00953v6.pdf) (Supp. B) has been released at ``projects/DML``.
-- [Apr 2020] Upgraded to ``v1.2.0``. The engine class has been made more model-agnostic to improve extensibility. See [Engine](pi_torchreid/engine/engine.py) and [ImageSoftmaxEngine](pi_torchreid/engine/image/softmax.py) for more details. Credit to [Dassl.pytorch](https://github.com/KaiyangZhou/Dassl.pytorch).
-- [Dec 2019] Our [OSNet paper](https://arxiv.org/pdf/1905.00953v6.pdf) has been updated, with additional experiments (in section B of the supplementary) showing some useful techniques for improving OSNet's performance in practice.
-- [Nov 2019] ``ImageDataManager`` can load training data from target datasets by setting ``load_train_targets=True``, and the train-loader can be accessed with ``train_loader_t = datamanager.train_loader_t``. This feature is useful for domain adaptation research.
 
 
 ## Installation
@@ -188,7 +167,7 @@ GitHub Actions runs on pushes to `main` and on pull requests that target it:
 
 - **Linting**: ruff checks for code quality and formatting
 - **Testing**: the full test suite on Python 3.10, 3.11 and 3.12, and once more with the oldest supported PyTorch
-- **Packaging**: builds the package with and without the Cython extension, installs it and imports it
+- **Packaging**: builds the package with and without the Cython extension, installs it and runs its commands
 
 The repository also uses [Greptile](https://www.greptile.com/) for AI-assisted code reviews. Greptile automatically reviews pull requests when opened, or you can manually trigger a review by commenting `@greptileai` on any PR.
 

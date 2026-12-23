@@ -14,9 +14,11 @@ from pi_torchreid import (
     utils,
 )
 from pi_torchreid.backbones import Backbone
+from pi_torchreid.benchmarking import benchmark
 from pi_torchreid.config import Config, load_config
 from pi_torchreid.datasets import Dataset
 from pi_torchreid.evaluation import evaluate
+from pi_torchreid.extraction import extract
 from pi_torchreid.model import ReIDModel, build_model, measure_features
 from pi_torchreid.preprocess import Preprocess
 from pi_torchreid.registry import BACKBONES, DATASETS, HEADS, LOSSES, TRAINERS, TRANSFORMS

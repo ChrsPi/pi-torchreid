@@ -4,6 +4,7 @@
 absolute. It is slow to import, so it is only imported inside functions; a test checks this.
 """
 
+import difflib
 import logging
 from typing import Any
 
@@ -52,14 +53,17 @@ class TimmBackbone(Backbone):
 
         # ViTs are built for one size, and resample their position embeddings to it when
         # the weights load. CNNs take any size, and no such argument.
-        published = timm.models.get_pretrained_cfg(model)
+        published = _published(model)
         if input_size is not None and published is not None and published.fixed_input_size:
             options["img_size"] = input_size
         if published is not None and published.fixed_input_size and "dinov3" in published.architecture:
             # By default these ViTs accept any size, and so rebuild their rotary position
             # table on the CPU for every batch. The size is fixed here, so build it once.
             options.setdefault("dynamic_img_size", False)
-        self.net = timm.create_model(model, pretrained=pretrained, num_classes=0, **options)
+        try:
+            self.net = timm.create_model(model, pretrained=pretrained, num_classes=0, **options)
+        except TypeError as error:  # each model has its own options, so they cannot be checked before
+            raise TypeError(f"timm cannot build {model!r} with the options {options}: {error}") from error
 
         config = self.net.pretrained_cfg
         self.source = config.get("hf_hub_id") or config.get("url") or None
@@ -148,3 +152,19 @@ class TimmBackbone(Backbone):
                 decay = 0.0 if id(parameter) in spared else group["weight_decay"]
                 groups.setdefault((rates.get(id(parameter), lr), decay), []).append(parameter)
         return [{"params": params, "lr": rate, "weight_decay": decay} for (rate, decay), params in groups.items()]
+
+
+def _published(model: str) -> Any:
+    """Returns what timm says about a model's weights, or None. A wrong name is an error."""
+    import timm
+
+    architecture, _, tag = model.partition(".")
+    if not timm.is_model(architecture):
+        close = difflib.get_close_matches(architecture, timm.list_models())
+        advice = f". Did you mean {' or '.join(close)}?" if close else "; timm.list_models() names all"
+        raise ValueError(f"Unknown model {model!r} in timm {timm.__version__}{advice}")
+    try:
+        return timm.models.get_pretrained_cfg(model)
+    except RuntimeError as error:
+        tags = ", ".join(name.partition(".")[2] for name in timm.list_models(f"{architecture}.*", pretrained=True))
+        raise ValueError(f"timm model {architecture!r} has no weights {tag!r}. Available: {tags or 'none'}") from error

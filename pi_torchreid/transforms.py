@@ -82,6 +82,10 @@ class TransformPipeline:
             np.random.set_state(states[1])
             random.setstate(states[2])
 
+    def try_out(self) -> None:
+        """Transforms a blank image, to find mistakes before any image is read."""
+        self(torch.zeros(3, *self.size, dtype=torch.uint8), (0,))
+
     def _run(self, image: Tensor, seed: Sequence[int]) -> Tensor:
         # A hash, because generators seeded with neighbouring numbers can give related results.
         digest = hashlib.blake2b(" ".join(map(str, seed)).encode(), digest_size=20).digest()
@@ -109,9 +113,15 @@ def build_transforms(configs: Sequence[ComponentConfig], size: tuple[int, int]) 
     text, such as ``bilinear``.
 
     Options are checked with :func:`pi_torchreid.registry.construct`. An unknown name is a
-    ``ValueError`` that lists the registered ones and mentions torchvision's.
+    ``ValueError`` that lists the registered ones and mentions torchvision's. The transforms
+    are tried on a blank image, because some options are only wrong for images of this size.
     """
-    return TransformPipeline([_build_transform(config.name, config.options, size) for config in configs], size)
+
+    def build() -> TransformPipeline:
+        return TransformPipeline([_build_transform(config.name, config.options, size) for config in configs], size)
+
+    build().try_out()  # not the ones returned, because random_patch keeps what it has seen
+    return build()
 
 
 def _build_transform(name: str, options: dict, size: tuple[int, int]) -> Callable[[Tensor], Tensor]:
@@ -126,7 +136,11 @@ def _build_transform(name: str, options: dict, size: tuple[int, int]) -> Callabl
     if "size" in inspect.signature(factory).parameters:
         options = {"size": list(size)} | options
     if isinstance(options.get("interpolation"), str):  # a config cannot hold torchvision's enum
-        options = options | {"interpolation": v2.InterpolationMode(options["interpolation"])}
+        options = options | {
+            "interpolation": construct(
+                "interpolation", options["interpolation"], v2.InterpolationMode, options["interpolation"]
+            )
+        }
     return construct("transform", name, factory, **options)
 
 

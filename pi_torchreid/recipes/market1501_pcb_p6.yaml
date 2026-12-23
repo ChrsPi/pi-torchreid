@@ -1,0 +1,30 @@
+# PCB with 6 parts on Market-1501.
+#
+# A starting point that is not tuned yet: no accuracy is known. The settings are those of the
+# paper (Sun et al., Beyond Part Models, ECCV 2018): 60 epochs with batches of 64, SGD with a
+# learning rate of 0.1 that falls to 0.01 after 40 epochs, a tenth of it for the pretrained
+# layers, and flipping only. Momentum and weight decay are those of the authors' code
+# (github.com/syfafterzy/PCB_RPP_for_reID). Different are:
+# - the input size, which is 384x128 in the paper;
+# - refined part pooling, which this library does not have;
+# - mixed precision, and no weight decay for biases and normalisation weights.
+model:
+  input_size: [256, 128]
+  backbone: {name: resnet50, last_stride: 1}
+  head: {name: pcb, parts: 6}
+losses:
+  # The paper adds up the losses of the 6 classifiers. This loss averages them, hence the weight.
+  - {name: cross_entropy, weight: 6.0}
+data:
+  train: [market1501]
+  test: [market1501]
+  sampler: {name: random}
+  transforms:
+    - {name: RandomHorizontalFlip}
+optim: {name: SGD, lr: 0.1, backbone_lr: 0.01, momentum: 0.9, nesterov: true, weight_decay: 5.0e-4}
+train:
+  epochs: 60
+  batch_size: 64
+  warmup_epochs: 0
+  schedule: {name: step, milestones: [40], gamma: 0.1}
+eval: {metric: cosine}  # the parts are normalised, so euclidean gives the same ranking

@@ -139,6 +139,7 @@ dmypy.json
 # ReID
 reid-data/
 log/
+runs/
 saved-models/
 model-zoo/
 debug*

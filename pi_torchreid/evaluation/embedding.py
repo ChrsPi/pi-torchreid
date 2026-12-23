@@ -2,17 +2,23 @@
 
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+import logging
+import time
 from typing import Literal
 
 import torch
 from torch import Tensor, nn
 
 from pi_torchreid.loading import evaluation_loader, to_device
-from pi_torchreid.model import ReIDModel, autocast
+from pi_torchreid.model import ReIDModel, autocast, set_memory_format
 from pi_torchreid.transforms import TransformPipeline
 from pi_torchreid.types import EmbeddingSet, Item
 
 __all__ = ["embed_images"]
+
+_PROGRESS_EVERY = 30  # seconds between messages
+
+logger = logging.getLogger(__name__)
 
 
 def embed_images(
@@ -33,6 +39,8 @@ def embed_images(
     May be called in the middle of training: the mode of every submodule and the global
     random states are left as they were. Gradients are off through ``torch.no_grad``, not
     ``inference_mode``, whose tensors could not be used in training if a backbone caches one.
+    On a GPU, the weights may get another memory format, see
+    :func:`~pi_torchreid.model.set_memory_format`.
 
     Args:
         precision: how the model calculates; embeddings are always float32. The default is
@@ -48,6 +56,7 @@ def embed_images(
         raise ValueError("There are no images to embed")
     device = next(model.parameters()).device
     in_precision = autocast(device, precision)
+    set_memory_format(model)
     loader = evaluation_loader(
         items,
         model.preprocess,
@@ -60,6 +69,7 @@ def embed_images(
 
     embeddings = torch.empty(0)
     done = 0
+    start = reported = time.perf_counter()
     with (
         torch.no_grad(),
         _eval_mode(model),
@@ -76,6 +86,10 @@ def embed_images(
                 embeddings = torch.empty(len(items), part.shape[1])
             embeddings[done : done + len(part)] = part
             done += len(part)
+            now = time.perf_counter()
+            if now - reported > _PROGRESS_EVERY:
+                reported = now
+                logger.info("Embedded %d of %d images, %.0f per second", done, len(items), done / (now - start))
     return EmbeddingSet(embeddings, *labels(items))
 
 

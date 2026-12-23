@@ -109,6 +109,26 @@ def test_backbone_that_ignores_the_input_size_is_an_error(toy_components, monkey
         build_model(toy_config(input_size=(48, 24)), num_classes=5)
 
 
+def test_weights_that_cannot_be_downloaded_name_the_backbone(toy_components, monkeypatch):
+    def offline(input_size, pretrained, **options):
+        if pretrained:
+            raise ConnectionError("no route to host")
+        raise PermissionError("no such luck")
+
+    monkeypatch.setitem(BACKBONES._factories, "toy", offline)
+    with pytest.raises(OSError, match=r"pretrained weights of backbone .*'toy'.*no route to host\n.*model.init"):
+        build_model(toy_config(init="pretrained"), num_classes=5)
+    with pytest.raises(PermissionError, match="^no such luck"):
+        build_model(toy_config(init="random"), num_classes=5)
+
+
+@pytest.mark.parametrize("name", ["osnet_x0_25", "osnet_ain_x0_25"])
+def test_images_that_are_too_small(name):
+    config = ModelConfig(init="random", input_size=(3, 3), backbone={"name": name})
+    with pytest.raises(ValueError, match=f"'{name}' does not work with images of only 3x3"):
+        build_model(config, num_classes=5)
+
+
 def test_backbone_must_extend_the_base_class(toy_components, monkeypatch):
     monkeypatch.setitem(BACKBONES._factories, "toy", lambda input_size, pretrained: nn.Identity())
     with pytest.raises(TypeError, match="must extend"):

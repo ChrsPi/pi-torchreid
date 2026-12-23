@@ -396,7 +396,7 @@ def test_other_files_are_refused(path, saved, tmp_path):
     save_file({"a": torch.zeros(1)}, path)
     with pytest.raises(ValueError, match="no pi-torchreid header"):
         ckpt.load_model(path)
-    with pytest.raises(ValueError, match="not a readable training state"):
+    with pytest.raises(ValueError, match="is a finished model"):
         ckpt.load_training_state(path)
     for load in (ckpt.load_model, ckpt.load_training_state):
         with pytest.raises(FileNotFoundError):

@@ -1,0 +1,22 @@
+# PE-Core ViT-S/16 on Market-1501, with cross-entropy and triplet loss.
+#
+# A starting point that is not tuned yet: no accuracy is known. The learning rates are those of
+# docs/design/core-api.md. Head, losses, sampler and random erasing follow Luo et al., Bag of
+# Tricks and a Strong Baseline for Deep Person Re-Identification, CVPR Workshops 2019.
+model:
+  input_size: [256, 128]  # the native 384x384 takes about five times as long
+  backbone: {name: timm, model: vit_pe_core_small_patch16_384.fb}
+  head: {name: bnneck}
+losses:
+  - {name: cross_entropy, label_smoothing: 0.1}
+  - {name: triplet, margin: 0.3}
+data:
+  train: [market1501]
+  test: [market1501]
+  sampler: {name: identity, images_per_id: 4}
+  transforms:
+    - {name: RandomHorizontalFlip}
+    - {name: random_erase, p: 0.5}
+optim: {name: AdamW, lr: 3.0e-4, backbone_lr: 3.0e-5, weight_decay: 0.05}
+train: {epochs: 60, batch_size: 64, warmup_epochs: 5}
+eval: {metric: cosine}

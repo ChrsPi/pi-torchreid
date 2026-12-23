@@ -11,7 +11,7 @@ Runs on pushes to `main` and on pull requests that target `main`.
 **Jobs** (they run in parallel):
 1. **Lint** - `ruff check` and `ruff format --check`, on Python 3.12
 2. **Test** - the full pytest suite on Python 3.10, 3.11 and 3.12, and on Python 3.10 with the oldest PyTorch and torchvision that `pyproject.toml` allows
-3. **Package** - builds the sdist and wheel with and without the Cython extension, installs each wheel into a clean environment outside the checkout and imports it
+3. **Package** - builds the sdist and wheel with and without the Cython extension, installs each wheel into a clean environment outside the checkout and imports it. Then it runs the `pi-torchreid` commands on generated images with `tests/check_installed.py`
 
 All jobs install with `uv`. Lint and test use `uv sync --locked`, so they fail if `uv.lock` does not match `pyproject.toml`; run `uv lock` after changing dependencies. The package job installs the newest compatible dependencies, with the CPU build of PyTorch.
 

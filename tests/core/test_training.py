@@ -6,6 +6,8 @@ import math
 import os
 import random
 import shutil
+import subprocess
+import sys
 import time
 from types import SimpleNamespace
 
@@ -351,7 +353,7 @@ def test_files_of_a_run(toy_data, tmp_path):
     config = toy_run_config(toy_data)
     train(config, tmp_path / "run", device="cpu")
     names = sorted(path.name.partition(".tfevents")[0] for path in (tmp_path / "run").iterdir())
-    assert names == ["config.yaml", "events.out", "last.pt", "model.safetensors"]
+    assert names == [".lock", "config.yaml", "events.out", "last.pt", "model.safetensors"]
     assert load_config(tmp_path / "run" / "config.yaml") == config
     assert toy_data.encode() not in (tmp_path / "run" / "model.safetensors").read_bytes()
     assert load_training_state(tmp_path / "run" / "last.pt").config.data.root == toy_data
@@ -364,6 +366,64 @@ def test_an_existing_run_is_not_overwritten(toy_data, tmp_path, name, advice):
         train(toy_run_config(toy_data), tmp_path)
     assert [path.name for path in tmp_path.iterdir()] == [name]
     assert (tmp_path / name).read_text() == "precious"
+
+
+LOCK = """
+import fcntl, sys, time
+file = open(sys.argv[1], "w")
+fcntl.lockf(file, fcntl.LOCK_EX)
+print("locked", flush=True)
+time.sleep(60)
+"""
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no such locks")
+def test_two_processes_do_not_train_in_one_folder(toy_data, tmp_path):
+    config = toy_run_config(toy_data, train={"epochs": 1})
+    lock = tmp_path / ".lock"
+    other = subprocess.Popen([sys.executable, "-c", LOCK, lock], stdout=subprocess.PIPE)
+    try:
+        assert other.stdout.readline() == b"locked\n"
+        with pytest.raises(FileExistsError, match="Another process is training in"):
+            train(config, tmp_path, device="cpu", before_run=lambda: pytest.fail("too late"))
+        assert list(tmp_path.iterdir()) == [lock]
+    finally:
+        other.kill()
+        other.communicate()
+    file = lock.stat().st_ino
+    assert train(config, tmp_path, device="cpu")  # its lock has gone with it
+    assert lock.stat().st_ino == file  # a new file would let two processes lock one each
+
+
+def test_a_folder_that_was_used_in_the_meantime_is_refused(toy_data, tmp_path, monkeypatch):
+    class Slow(Trainer):
+        def __init__(self, *args, **options):
+            super().__init__(*args, **options)
+            (tmp_path / "model.safetensors").write_text("precious")
+
+    monkeypatch.setitem(TRAINERS._factories, "slow", Slow)
+    with pytest.raises(FileExistsError, match="already holds a model"):
+        train(toy_run_config(toy_data, train={"trainer": "slow"}), tmp_path, device="cpu")
+    assert {path.name for path in tmp_path.iterdir()} == {".lock", "model.safetensors"}
+
+
+def test_a_resumed_run_does_not_replace_newer_progress(toy_data, tmp_path, monkeypatch):
+    config = toy_run_config(toy_data, train={"epochs": 3})
+    with stopped_after(1):
+        train(config, tmp_path, device="cpu")
+    build_loader = Trainer.build_loader
+
+    def slowly(self, items):  # while this process is starting, another one trains a further epoch
+        monkeypatch.setattr(Trainer, "build_loader", build_loader)
+        with stopped_after(2):
+            resume(tmp_path / "last.pt", device="cpu")
+        return build_loader(self, items)
+
+    monkeypatch.setattr(Trainer, "build_loader", slowly)
+    with pytest.raises(FileExistsError, match="Resume again to continue from the newer one"):
+        resume(tmp_path / "last.pt", device="cpu", before_run=lambda: pytest.fail("too late"))
+    assert load_training_state(tmp_path / "last.pt").epoch == 2
+    assert resume(tmp_path / "last.pt", device="cpu")
 
 
 @pytest.mark.parametrize(
@@ -674,6 +734,12 @@ def test_a_backbone_can_ask_for_channels_last(toy_data, tmp_path, monkeypatch):
     assert resume(tmp_path / "resumed" / "last.pt", device="cuda") == results
     assert_same(weights(tmp_path / "resumed"), weights(tmp_path / "whole"))
     assert not torch.backends.cudnn.deterministic  # the caller's setting is back
+
+    # A loaded model has the usual format, in which the GPU rounds differently.
+    model = load_model(tmp_path / "whole" / "model.safetensors")[0].cuda()
+    assert not model.backbone.conv.weight.is_contiguous(memory_format=torch.channels_last)
+    assert evaluate(model, config) == results
+    assert model.backbone.conv.weight.is_contiguous(memory_format=torch.channels_last)
 
 
 # --- waiting for data ----------------------------------------------------------------
