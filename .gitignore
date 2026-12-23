@@ -133,6 +133,12 @@ dmypy.json
 reid-data/
 log/
 runs/
+# What the commands in docs/ write into a clone
+toy-data/
+/crops/
+/features.npz
+*.safetensors
+*.onnx
 saved-models/
 model-zoo/
 debug*
