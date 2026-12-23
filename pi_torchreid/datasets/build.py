@@ -1,6 +1,6 @@
 """From the ``data`` section of a config to training images and test datasets."""
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
@@ -69,7 +69,7 @@ def load_training_data(config: DataConfig) -> TrainingData:
         raise ValueError("data.train is empty; name at least one dataset to train on")
     joined: list[Item] = []
     counts = [0, 0, 0]  # pids, camids and dsetids so far
-    known: dict[str, str] = {}  # path -> dataset
+    known: dict[str, str] = {}  # file -> dataset
     for entry in config.train:
         dataset = _build(entry, config.root)
         images = dataset.all_images() if entry.all_images else dataset.train
@@ -80,13 +80,14 @@ def load_training_data(config: DataConfig) -> TrainingData:
         logger.info("Training on %s: %s", entry.name, _describe(images))
 
         paths, *labels = zip(*images, strict=True)
-        if shared := known.keys() & set(paths):
-            example = min(shared)
+        files = _files(paths)
+        if shared := known.keys() & files.keys():
+            example = min(shared, key=files.__getitem__)
             raise ValueError(
                 f"data.train lists {len(shared)} images twice, in {known[example]!r} and {entry.name!r}, such as "
-                f"{example}. Each individual would get two labels. Name every image in one dataset only"
+                f"{files[example]}. Each individual would get two labels. Name every image in one dataset only"
             )
-        known |= dict.fromkeys(paths, entry.name)
+        known |= dict.fromkeys(files, entry.name)
         renumbered = []
         for i, column in enumerate(labels):
             new = {label: counts[i] + position for position, label in enumerate(sorted(set(column)))}
@@ -128,15 +129,33 @@ def check_test_images(data: TrainingData, tests: Mapping[str, Dataset]) -> None:
     Raises:
         ValueError: naming the test dataset and what to change.
     """
-    trained = {item[0] for item in data.items}
+    if not tests:
+        return
+    trained = _files(item[0] for item in data.items)
     for name, dataset in tests.items():
-        query = {item[0] for item in dataset.query}
-        if shared := query & trained:
+        query = _files(item[0] for item in dataset.query)
+        if shared := query.keys() & trained.keys():
             raise ValueError(
                 f"{len(shared)} of the {len(query)} query images of {name!r} are also training images, such as "
-                f"{min(shared)}, so its scores would mean nothing. Remove it from data.test, or do not train on "
+                f"{min(query[file] for file in shared)}, so its scores would mean nothing. Remove it from data.test, or do not train on "
                 "these images: check all_images, and that data.train and data.test use the same split"
             )
+
+
+def _files(paths: Iterable[str]) -> dict[str, str]:
+    """Maps the file that each path leads to, with links followed, to that path.
+
+    Two datasets can name one image differently, for example through a linked folder.
+    """
+    folders: dict[str, str] = {}  # following links takes long, and many images share a folder
+    files = {}
+    for path in paths:
+        folder, name = os.path.split(path)
+        if folder not in folders:
+            folders[folder] = os.path.realpath(folder)
+        file = os.path.join(folders[folder], name)
+        files[os.path.realpath(file) if os.path.islink(file) else file] = path
+    return files
 
 
 @contextmanager

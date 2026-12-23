@@ -225,6 +225,40 @@ def test_reranking_refuses_what_does_not_fit_in_memory(monkeypatch, caplog):
         distance(random_images(100, 1), random_images(401, 2))
 
 
+@pytest.mark.parametrize(
+    ("groups", "file"),
+    [
+        ("0::/jobs/mine", "sys/fs/cgroup/memory.max"),  # version 2, as seen in a container
+        ("0::/jobs/mine", "sys/fs/cgroup/jobs/memory.max"),
+        ("5:cpu:/\n4:memory:/jobs/mine", "sys/fs/cgroup/memory/jobs/mine/memory.limit_in_bytes"),
+    ],
+)
+def test_reranking_respects_the_memory_limit_of_the_program(tmp_path, monkeypatch, groups, file):
+    monkeypatch.setattr(reranking, "_SYSTEM", tmp_path)
+    monkeypatch.setattr(os, "sysconf", {"SC_PAGE_SIZE": 1000, "SC_PHYS_PAGES": 10**6}.__getitem__)
+    for name, text in {
+        "proc/self/cgroup": groups,
+        "sys/fs/cgroup/jobs/mine/memory.max": "max",
+        file: "1000000",
+    }.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(f"{text}\n")
+    reranking.check_memory(500)
+    with pytest.raises(MemoryError, match=r"can use 0\.0 GB"):
+        reranking.check_memory(501)
+
+
+def test_reranking_warns_if_other_programs_use_the_memory(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(reranking, "_SYSTEM", tmp_path)
+    monkeypatch.setattr(os, "sysconf", {"SC_PAGE_SIZE": 1000, "SC_PHYS_PAGES": 10**8}.__getitem__)  # 100 GB
+    (tmp_path / "proc").mkdir()
+    (tmp_path / "proc" / "meminfo").write_text("MemTotal: 97656250 kB\nMemAvailable: 9765625 kB\n")  # 10 GB free
+    reranking.check_memory(49_000)
+    assert not caplog.records
+    reranking.check_memory(51_000)
+    assert "only 10.0 GB are free now" in caplog.text
+
+
 # --- embeddings ----------------------------------------------------------------------
 
 

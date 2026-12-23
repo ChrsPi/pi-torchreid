@@ -640,6 +640,28 @@ def test_a_compiled_run_saves_the_usual_names_and_evaluates_uncompiled(toy_data,
     assert_same(weights(tmp_path / "compiled"), weights(tmp_path / "plain"))
 
 
+@pytest.mark.slow
+@pytest.mark.parametrize("device", DEVICES)
+def test_a_run_with_generated_code_can_be_resumed(toy_data, tmp_path, device):
+    config = demanding_config(toy_data)
+    config.train.compile = True
+    results = train(config, tmp_path / "whole", device=device)
+    with stopped_after(2):
+        train(config, tmp_path / "resumed", device=device)
+    shutil.copytree(tmp_path / "resumed", tmp_path / "switched")
+    torch.manual_seed(123)
+    assert resume(tmp_path / "resumed" / "last.pt", device=device) == results
+    assert_same(weights(tmp_path / "resumed"), weights(tmp_path / "whole"))
+
+    # Generated code rounds and draws random numbers in its own way, so this ends differently.
+    config.train.compile = False
+    save_config(config, tmp_path / "switched" / "config.yaml")
+    resume(tmp_path / "switched" / "last.pt", device=device)
+    plain, compiled = weights(tmp_path / "switched"), weights(tmp_path / "whole")
+    assert plain.keys() == compiled.keys()
+    assert all(value.isfinite().all() for value in plain.values())
+
+
 @needs_gpu
 def test_a_backbone_can_ask_for_channels_last(toy_data, tmp_path, monkeypatch):
     monkeypatch.setattr(ToyBackbone, "channels_last", True)

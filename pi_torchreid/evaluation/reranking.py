@@ -2,6 +2,7 @@
 
 import logging
 import os
+from pathlib import Path, PurePosixPath
 
 import torch
 from torch import Tensor
@@ -11,6 +12,7 @@ __all__ = ["check_memory", "rerank"]
 logger = logging.getLogger(__name__)
 
 _BLOCK = 1024  # images handled at once
+_SYSTEM = Path("/")  # where Linux describes itself
 
 
 @torch.no_grad()
@@ -102,22 +104,63 @@ def rerank(
 def check_memory(images: int) -> None:
     """Raises ``MemoryError`` if re-ranking so many images needs more memory than there is.
 
-    Without this, the system would stop the program with no explanation. If it needs more
-    than half of the memory, there is a warning.
+    Without this, the system would stop the program with no explanation. A limit set for the
+    program, as containers and clusters do on Linux, counts like the size of the memory.
+
+    There is only a warning if it needs more than half of the memory, or more than other
+    programs leave free now, because that can change until re-ranking starts.
     """
     needed = 4 * images**2
     try:
-        available = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+        total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
     except (AttributeError, OSError, ValueError):  # not known on every system
         return
+    total = min([total, *_memory_limits()])
+    free = min(total, _free_memory() or total)
     message = (
         f"Re-ranking {images:,} images compares each with all others, which takes {needed / 1e9:.1f} GB of memory. "
-        f"This computer has {available / 1e9:.1f} GB"
+        f"This program can use {total / 1e9:.1f} GB"
     )
-    if needed > available:
+    if needed > total:
         raise MemoryError(f"{message}. Set eval.rerank to false, or use a smaller test set")
-    if needed > available / 2:
+    if needed > free:
+        logger.warning("%s, but only %.1f GB are free now. The system may stop it", message, free / 1e9)
+    elif needed > total / 2:
         logger.warning("%s", message)
+
+
+def _free_memory() -> int | None:
+    """Returns the bytes that Linux can give to programs without swapping, None elsewhere."""
+    try:
+        lines = (_SYSTEM / "proc/meminfo").read_text().splitlines()
+        return next(int(line.split()[1]) * 1024 for line in lines if line.startswith("MemAvailable:"))
+    except (OSError, StopIteration):
+        return None
+
+
+def _memory_limits() -> list[int]:
+    """Returns the limits in bytes of the control groups this program is in, on Linux."""
+    try:
+        groups = (_SYSTEM / "proc/self/cgroup").read_text().splitlines()
+    except OSError:
+        return []
+    limits = []
+    for group in groups:
+        _, controllers, path = group.split(":", 2)
+        if not controllers:  # version 2
+            root, name = _SYSTEM / "sys/fs/cgroup", "memory.max"
+        elif "memory" in controllers.split(","):  # version 1
+            root, name = _SYSTEM / "sys/fs/cgroup/memory", "memory.limit_in_bytes"
+        else:
+            continue
+        # The limits of all groups around it count too. In a container, only the root may be visible.
+        folder = PurePosixPath(path.lstrip("/"))
+        for part in (folder, *folder.parents):
+            try:
+                limits.append(int((root / part / name).read_text()))
+            except (OSError, ValueError):  # no such file, or "max"
+                continue
+    return limits
 
 
 def _parts(images: int, queries: int) -> list[tuple[int, int]]:

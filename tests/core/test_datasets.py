@@ -4,6 +4,7 @@ from collections import defaultdict
 import glob
 from pathlib import Path
 import random
+import re
 import socket
 import sys
 import tarfile
@@ -755,6 +756,30 @@ def test_query_images_must_not_be_trained_on(shop):
     other_split = {"query": [["a", 1, 0, 0], ["z", 3, 0, 0]], "gallery": [["y", 1, 1, 0]]}
     with pytest.raises(ValueError, match="1 of the 2 query images of 'shop'.*same split"):
         check(images, other_split)
+
+
+def test_images_are_the_same_if_their_paths_lead_to_one_file(shop, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "real").mkdir()
+    for name in "abc":
+        (tmp_path / "real" / name).touch()
+    (tmp_path / "linked").symlink_to("real")
+    (tmp_path / "views").mkdir()
+    (tmp_path / "views" / "x").symlink_to(tmp_path / "real" / "a")
+
+    def config(name, train=(), test=()):
+        # The dataset puts root before each name, so root is a folder that all of these share.
+        return shop([{"train": [["real/a", 1, 0, 0], ["real/b", 1, 0, 0]]}, *train], test, root=name)
+
+    for other in ("linked/a", "views/x", "real/../linked/a"):
+        with pytest.raises(ValueError, match=f"1 images twice.*such as {tmp_path}/{re.escape(other)}"):
+            load_training_data(config(str(tmp_path), train=[{"train": [[other, 5, 0, 0]]}]))
+        test = config(".", test=[{"query": [[other, 5, 0, 0]], "gallery": [["real/c", 5, 1, 0]]}])
+        trained = load_training_data(config(str(tmp_path)))  # by absolute paths, the queries by relative ones
+        with pytest.raises(ValueError, match=f"1 of the 1 query images.*such as ./{re.escape(other)}"):
+            check_test_images(trained, load_test_datasets(test))
+    data = load_training_data(config(str(tmp_path), train=[{"train": [["linked/c", 5, 0, 0]]}]))
+    assert data.items[-1][0] == f"{tmp_path}/linked/c"  # read by the path the dataset gave
 
 
 def test_a_dataset_that_splits_at_random_gets_the_same_split_each_time(monkeypatch):
