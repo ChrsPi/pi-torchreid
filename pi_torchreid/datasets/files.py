@@ -115,7 +115,7 @@ def _extract(archive: Path, folder: Path) -> None:
         with zipfile.ZipFile(archive) as file:
             file.extractall(folder)  # drops ".." and absolute paths itself
         return
-    if not hasattr(tarfile, "data_filter"):  # early releases of Python 3.10 and 3.11
+    if not hasattr(tarfile, "data_filter"):  # early releases of Python 3.11
         raise RuntimeError(f"This version of Python cannot extract {archive} safely. Update it, or extract it yourself")
     with tarfile.open(archive) as file:
         file.extractall(folder, filter="data")

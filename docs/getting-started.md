@@ -2,7 +2,7 @@
 
 ## Install
 
-Pi-Torchreid needs Python 3.10 or newer and PyTorch 2.6 or newer. It is tested on Python 3.10, 3.11 and 3.12. It is not on PyPI, so install it from GitHub.
+Pi-Torchreid needs Python 3.11 or newer and PyTorch 2.6 or newer. It is tested on Python 3.11 to 3.14. It is not on PyPI, so install it from GitHub.
 
 ### In a clone
 

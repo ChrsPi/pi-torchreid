@@ -358,12 +358,13 @@ def test_a_wrong_shape_in_a_model_keeps_its_traceback(run, folder, monkeypatch):
         assert "# needs flatten(1)" in text
 
 
-def test_a_defect_in_a_worker_keeps_its_traceback(run, folder, monkeypatch, toy_data):
-    class Broken:
-        def __call__(self, image):
-            return image if get_worker_info() is None else int("x")
+class BrokenInWorkers:
+    def __call__(self, image):
+        return image if get_worker_info() is None else int("x")
 
-    monkeypatch.setitem(TRANSFORMS._factories, "broken", Broken)
+
+def test_a_defect_in_a_worker_keeps_its_traceback(run, folder, monkeypatch, toy_data):
+    monkeypatch.setitem(TRANSFORMS._factories, "broken", BrokenInWorkers)
     code, _, messages = run("train", "--config", "toy.yaml", *CPU, "data.workers=1", "data.transforms=[{name: broken}]")
     assert code == 1
     assert 'else int("x")' in messages

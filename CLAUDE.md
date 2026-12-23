@@ -44,7 +44,7 @@ make build-image                                        # Docker
 make run
 ```
 
-Run `uv lock` after changing dependencies in `pyproject.toml`. The code must run on Python 3.10 and with PyTorch 2.6; only the ONNX export needs PyTorch 2.8.
+Run `uv lock` after changing dependencies in `pyproject.toml`. The code must run on Python 3.11 and with PyTorch 2.6; only the ONNX export needs PyTorch 2.8.
 
 GitHub Actions runs the linter, the tests, a check of the installed wheel (`ci.yml`) and a strict build of the documentation (`docs.yml`) for every pull request. Greptile reviews pull requests; `@greptileai` in a comment asks for a review.
 

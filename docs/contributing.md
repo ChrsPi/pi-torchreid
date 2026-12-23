@@ -24,7 +24,7 @@ uv run pytest
 - One file or test is faster: `uv run pytest tests/test_heads.py -k pcb`.
 - A new feature comes with tests of what it does, and with a line in `CHANGELOG.md`.
 - If you change dependencies in `pyproject.toml`, run `uv lock`.
-- The code must run on Python 3.10 and with PyTorch 2.6. Only the ONNX export needs a newer PyTorch.
+- The code must run on Python 3.11 and with PyTorch 2.6. Only the ONNX export needs a newer PyTorch.
 
 ## Documentation
 
@@ -46,7 +46,7 @@ These run for each pull request to `main`, and after each push to `main`:
 | Job | What it does |
 |---|---|
 | Lint | ruff, on Python 3.12 |
-| Test | all tests on Python 3.10, 3.11 and 3.12, and again with the oldest supported PyTorch |
+| Test | all tests on Python 3.11 to 3.14, and again on 3.11 with the oldest supported PyTorch |
 | Package | builds the wheel, installs it outside the checkout, and trains, resumes, evaluates, extracts and benchmarks with it on generated images |
 | Documentation | builds this site. Warnings are errors |
 

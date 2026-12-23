@@ -1,5 +1,6 @@
 """A small backbone, head and dataset, so that the library can be tested without any real ones."""
 
+import multiprocessing
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +21,11 @@ from pi_torchreid import (
     ReIDOutput,
 )
 from pi_torchreid.datasets.base import find_images
+
+# On Linux with Python 3.14, processes that read images start from a server. Without this, each
+# of them would import PyTorch again, which takes longer than most tests.
+if multiprocessing.get_start_method() == "forkserver":
+    multiprocessing.set_forkserver_preload(["pi_torchreid"])
 
 
 class ToyBackbone(Backbone):
