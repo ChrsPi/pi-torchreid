@@ -2,7 +2,7 @@ import pytest
 from torch import nn
 
 from pi_torchreid import registry
-from pi_torchreid.registry import BACKBONES, HEADS, Registry
+from pi_torchreid.registry import BACKBONES, DATASETS, HEADS, LOSSES, TRAINERS, TRANSFORMS, Registry, construct
 
 
 @pytest.fixture
@@ -74,9 +74,19 @@ def test_error_inside_a_constructor_is_not_hidden(shapes):
         shapes.build("broken")
 
 
+def test_construct_checks_options_without_a_registry():
+    assert construct("sampler", "pair", lambda **options: options, name=1, kind=2) == {"name": 1, "kind": 2}
+    with pytest.raises(TypeError, match=r"Cannot build optimiser 'sgd': .*'lrr'.*Options: lr=0.1"):
+        construct("optimiser", "sgd", lambda params, lr=0.1: None, [], lrr=1)
+
+
 def test_builtin_components_are_registered():
     assert {"osnet_x1_0", "osnet_ain_x0_25", "resnet50", "timm"} <= set(BACKBONES.names())
     assert {"linear", "bnneck", "pcb"} <= set(HEADS.names())
+    assert {"market1501", "msmt17", "cuhk03", "veri_carla"} <= set(DATASETS.names())
+    assert {"cross_entropy", "triplet"} <= set(LOSSES.names())
+    assert {"random_crop", "random_erase", "random_patch"} <= set(TRANSFORMS.names())
+    assert "standard" in TRAINERS.names()
 
 
 class FakePlugin:

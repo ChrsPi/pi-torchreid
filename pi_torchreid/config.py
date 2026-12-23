@@ -24,6 +24,8 @@ from pydantic import (
 )
 import yaml
 
+from pi_torchreid.writing import replace_file
+
 __all__ = [
     "BackboneConfig",
     "ComponentConfig",
@@ -41,6 +43,7 @@ __all__ = [
     "TrainDatasetConfig",
     "apply_overrides",
     "load_config",
+    "save_config",
 ]
 
 NonNegativeFloat = Annotated[float, Field(ge=0)]
@@ -109,7 +112,11 @@ class TrainDatasetConfig(DatasetConfig):
 
 
 class SamplerConfig(ComponentConfig):
-    """How training batches are drawn. ``identity`` takes ``images_per_id``."""
+    """How training batches are drawn; see :mod:`pi_torchreid.samplers`.
+
+    ``identity`` takes ``images_per_id``, ``domain`` takes ``cameras_per_batch`` and
+    ``dataset`` takes ``datasets_per_batch``.
+    """
 
     name: Literal["identity", "random", "domain", "dataset"] = "identity"
 
@@ -135,14 +142,15 @@ class DataConfig(_Section):
     sampler: SamplerConfig = SamplerConfig()
     transforms: list[ComponentConfig] = []
     eval_transforms: list[ComponentConfig] = []  # e.g. to measure robustness to blur
+    workers: NonNegativeInt = 8  # processes that read images; 0 reads them in the main process
 
 
 class OptimConfig(ComponentConfig):
     """A ``torch.optim`` class and its options."""
 
     name: str = "AdamW"
-    lr: PositiveFloat = 3e-4  # the head's, and the backbone's unless backbone_lr is set
-    backbone_lr: NonNegativeFloat | None = None
+    lr: PositiveFloat = 3e-4  # the head's
+    backbone_lr: NonNegativeFloat | None = None  # None is lr for a CNN, and a tenth of it for a ViT
     layer_decay: Annotated[float, Field(gt=0, le=1)] | None = None
     weight_decay: NonNegativeFloat = 0.05
 
@@ -167,15 +175,17 @@ class TrainConfig(_Section):
     batch_size: PositiveInt = 64
     warmup_epochs: NonNegativeInt = 5
     schedule: ScheduleConfig = ScheduleConfig()
-    freeze_backbone_epochs: NonNegativeInt = 0
+    freeze_backbone_epochs: NonNegativeInt = 0  # the backbone's warmup starts after them
     precision: Literal["bf16", "fp16", "fp32"] = "bf16"
-    compile: bool = False  # torch.compile; faster steps, but a slow start
+    compile: bool = False  # torch.compile for training steps, not evaluation; faster, but a slow start
     seed: int = 1
 
 
 class EvalConfig(_Section):
     metric: Literal["cosine", "euclidean"] = "cosine"
     rerank: bool = False
+    batch_size: PositiveInt = 100  # changes speed and memory, and results only by rounding
+    every: NonNegativeInt = 0  # epochs between evaluations while training; 0 is only at the end
 
 
 class Config(_Section):
@@ -204,6 +214,15 @@ def load_config(path: str | Path, overrides: Iterable[str] = ()) -> Config:
     if not isinstance(data, dict):
         raise ValueError(f"{path} must contain a mapping, got {type(data).__name__}")
     return Config.model_validate(apply_overrides(data, overrides))
+
+
+def save_config(config: Config, path: str | Path) -> None:
+    """Writes every value of ``config`` as YAML, for :func:`load_config` to read back.
+
+    A file that is already there is replaced only once the new one is complete.
+    """
+    text = yaml.dump(config.model_dump(mode="json"), Dumper=_Dumper, sort_keys=False, allow_unicode=True)
+    replace_file(path, lambda file: file.write_text(text, encoding="utf-8"))
 
 
 def apply_overrides(data: dict[str, Any], overrides: Iterable[str]) -> dict[str, Any]:
@@ -277,11 +296,16 @@ class _Loader(yaml.SafeLoader):
         return node
 
 
-_Loader.add_implicit_resolver(
-    "tag:yaml.org,2002:float",
-    re.compile(r"^[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)[eE][-+]?[0-9]+$"),
-    list("-+.0123456789"),
-)
+class _Dumper(yaml.SafeDumper):
+    """Quotes text that :class:`_Loader` would otherwise read as a number, such as ``3e-4``."""
+
+
+for _class in (_Loader, _Dumper):
+    _class.add_implicit_resolver(
+        "tag:yaml.org,2002:float",
+        re.compile(r"^[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)[eE][-+]?[0-9]+$"),
+        list("-+.0123456789"),
+    )
 
 
 def _parse_yaml(text: str) -> Any:

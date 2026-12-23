@@ -1,3 +1,7 @@
+from pi_torchreid.losses.cross_entropy import CrossEntropy
+from pi_torchreid.losses.streams import over_streams
+from pi_torchreid.losses.triplet import Triplet
+
 from .cross_entropy_loss import CrossEntropyLoss
 from .hard_mine_triplet_loss import TripletLoss
 

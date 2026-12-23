@@ -19,6 +19,7 @@ from torch import nn
 from pi_torchreid import BACKBONES, HEADS, Config, Preprocess, build_model
 from pi_torchreid import checkpoint as ckpt
 import pi_torchreid.registry as registry
+from pi_torchreid.writing import replace_file
 
 from .conftest import ToyBackbone, ToyHead
 
@@ -129,6 +130,114 @@ def test_publishing_details_can_be_given(path):
     header = ckpt.read_header(path)
     assert header.training_data == ["a", "b"]
     assert header.licence.weights == "cc-by-4.0"
+
+
+LOCAL_PATHS = {
+    "posix": "/srv/secret/kept.txt",
+    "home": "~/secret/kept.txt",
+    "other_home": "~secret/kept.txt",
+    "drive": "C:\\secret\\kept.txt",
+    "drive_with_slashes": "d:/secret/kept.txt",
+    "network": "\\\\secret\\share\\kept.txt",
+    "url": "file:///srv/secret/kept.txt",
+    "folder": "/srv/secret/kept.txt/",
+    "relative": "../../home/secret/kept.txt",
+    "here": "./secret/kept.txt",
+    "current_drive": "\\Users\\secret\\kept.txt",
+    "in_an_argument": "--file=/home/secret/kept.txt",
+    "after_a_colon": "path:/home/secret/kept.txt",
+    "in_a_sentence": "labels from /home/secret/kept.txt",
+    "variable": "$HOME/secret/kept.txt",
+    "variable_in_braces": "${HOME}/secret/kept.txt",
+    "windows_variable": "%USERPROFILE%\\secret\\kept.txt",
+}
+
+
+@pytest.mark.parametrize(
+    "home", ["/home/secret", "/Users/secret/", "C:\\Users\\secret", "~secret", "--root=/home/secret"]
+)
+def test_shared_file_names_no_home_folder(path, home):
+    config = toy_config(losses=[{"name": "x", "folder": home}], data={"train": [{"name": "toy", "labels": home}]})
+    model = toy_model(toy_config())
+    model.backbone.source = home
+    ckpt.save_model(path, model, config, 5)
+    assert b"secret" not in path.read_bytes()
+    assert ckpt.read_header(path).licence.backbone_source == "~"
+
+
+@pytest.mark.parametrize("local", LOCAL_PATHS.values(), ids=LOCAL_PATHS)
+def test_shared_file_names_no_local_path(path, tmp_path, monkeypatch, local):
+    class HeadWithPath(ToyHead):
+        def __init__(self, info, num_classes, note=None):
+            super().__init__(info, num_classes)
+
+    monkeypatch.setitem(HEADS._factories, "with_path", HeadWithPath)
+    config = toy_config(
+        {"init": "../secret/start.safetensors", "head": {"name": "with_path", "note": {"deep": [local]}}},
+        losses=[{"name": "x", "classes": local, "streams": {local: 1.0}}],
+        data={
+            "root": local,
+            "train": [{"name": "toy", "labels": local}],
+            "eval_transforms": [{"name": "y", "from": local}],
+        },
+        optim={"state": local},
+    )
+    before = config.model_copy(deep=True)
+    model = toy_model(toy_config())
+    model.backbone.source = local
+    ckpt.save_model(path, model, config, 5, training_data=[local], results={local: {"mAP": 0.5}})
+
+    assert b"secret" not in path.read_bytes()
+    assert config == before
+    loaded, header = ckpt.load_model(path)
+    assert_same_state(loaded, model)
+    images = torch.rand(3, 3, 32, 16)
+    assert torch.equal(loaded(images).embedding, model.eval()(images).embedding)
+    assert header.config.data.root == Config().data.root
+    assert header.config.model.init == "start.safetensors"
+    assert header.config.model.head.options == {"note": {"deep": ["kept.txt"]}}
+    assert header.config.losses[0].options == {"classes": "kept.txt", "streams": {"kept.txt": 1.0}}
+    assert header.config.optim.options == {"state": "kept.txt"}
+    assert header.licence.backbone_source == "kept.txt"
+    assert header.training_data == ["kept.txt"] and header.results == {"kept.txt": {"mAP": 0.5}}
+
+    optimizer = torch.optim.SGD(model.parameters())
+    ckpt.save_training_state(tmp_path / "last.pt", model, config, 5, epoch=1, optimizer=optimizer)
+    assert ckpt.load_training_state(tmp_path / "last.pt").config == config
+
+
+@pytest.mark.parametrize("text", ["secret/kept.txt", "secret\\kept.txt", "'/srv/secret/kept.txt'"])
+def test_only_the_model_section_and_names_may_hold_a_slash(path, text):
+    """There, "timm/vit_small" is a name. Elsewhere, nothing needs a text that could be a path."""
+    sections = {
+        "losses": [{"name": "x", "option": text}],
+        "data": {"train": [{"name": "toy", "labels": text}], "transforms": [{"name": "y", "from": [text]}]},
+        "optim": {"state": text},
+    }
+    ckpt.save_model(path, toy_model(), toy_config(**sections), 5)
+    assert b"secret" not in path.read_bytes()
+    config = ckpt.read_header(path).config
+    kept = {config.losses[0].options["option"], config.data.train[0].options["labels"], config.optim.options["state"]}
+    assert kept == {text.rpartition("/")[2].rpartition("\\")[2]}
+
+
+@pytest.mark.parametrize(
+    "text", ["timm/vit_small.v1", "a/b", "3e-4", "part_*", "https://example.org/a", "a:b", "hf-hub:a/b", "1 / 2", "~5"]
+)
+def test_other_text_is_shared_as_it_is(path, text, monkeypatch):
+    class HeadWithNote(ToyHead):
+        def __init__(self, info, num_classes, note):
+            super().__init__(info, num_classes)
+
+    monkeypatch.setitem(HEADS._factories, "with_note", HeadWithNote)
+    config = toy_config({"head": {"name": "with_note", "note": text}})
+    model = toy_model()
+    model.backbone.source = text
+    ckpt.save_model(path, model, config, 5, training_data=[text], results={text: {f"rank1/{text}": 0.5}})
+    header = ckpt.read_header(path)
+    assert header.config == config
+    assert (header.licence.backbone_source, header.training_data) == (text, [text])
+    assert header.results == {text: {f"rank1/{text}": 0.5}}
 
 
 def test_native_input_size_is_the_saved_one(path, saved, monkeypatch):
@@ -414,30 +523,34 @@ def test_finetuning_needs_the_whole_backbone(path, saved, options):
 # --- last.pt -------------------------------------------------------------------------
 
 
+class RunningScale(nn.Module):
+    """A loss that depends on the steps before."""
+
+    def __init__(self):
+        super().__init__()
+        self.register_buffer("average", torch.ones(()))
+
+    def forward(self, x):
+        self.average.lerp_(x.detach().square().mean(), 0.5)
+        return x.square().mean() / self.average
+
+
 def training_objects(model):
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.01)
-    scheduler = torch.optim.lr_scheduler.SequentialLR(
-        optimizer,
-        [
-            torch.optim.lr_scheduler.LinearLR(optimizer, 0.1, total_iters=2),
-            torch.optim.lr_scheduler.MultiStepLR(optimizer, [2, 4]),
-        ],
-        [2],
-    )
-    return optimizer, scheduler, torch.amp.GradScaler("cpu", init_scale=8.0, growth_interval=3)
+    scaler = torch.amp.GradScaler("cpu", init_scale=8.0, growth_interval=3)
+    return optimizer, scaler, {"scale": RunningScale().to(next(model.parameters()).device)}
 
 
-def train(model, optimizer, scheduler, scaler, steps):
+def train(model, optimizer, scaler, losses, steps):
     """Dropout and data use the random states of PyTorch, NumPy and Python."""
     device = next(model.parameters()).device
     for _ in range(steps):
         images = torch.rand(4, 3, 32, 16) * np.random.rand() + random.random()
-        loss = model(images.to(device)).logits["global"].square().mean()
+        loss = losses["scale"](model(images.to(device)).logits["global"])
         optimizer.zero_grad()
         scaler.scale(loss).backward()
         scaler.step(optimizer)
         scaler.update()
-        scheduler.step()
 
 
 @pytest.mark.parametrize(
@@ -449,14 +562,22 @@ def test_resumed_run_equals_an_uninterrupted_one(tmp_path, device):
     model = toy_model(config).to(device)
     objects = training_objects(model)
     train(model, *objects, steps=3)
-    optimizer, scheduler, scaler = objects
+    optimizer, scaler, losses = objects
     ckpt.save_training_state(
-        tmp_path / "last.pt", model, config, 5, epoch=3, optimizer=optimizer, scheduler=scheduler, scaler=scaler
+        tmp_path / "last.pt",
+        model,
+        config,
+        5,
+        epoch=3,
+        optimizer=optimizer,
+        scaler=scaler,
+        losses=losses,
+        images="7 images",
     )
     train(model, *objects, steps=3)
 
     state = ckpt.load_training_state(tmp_path / "last.pt")
-    assert (state.epoch, state.config) == (3, config)
+    assert (state.epoch, state.config, state.images) == (3, config, "7 images")
     assert state.model.backbone.pretrained is False
     assert state.model.training
     resumed = state.model.to(device)
@@ -466,23 +587,27 @@ def test_resumed_run_equals_an_uninterrupted_one(tmp_path, device):
     train(resumed, *new_objects, steps=3)
 
     assert_same_state(resumed, model)
-    assert new_objects[1].get_last_lr() == scheduler.get_last_lr()
-    assert new_objects[2].state_dict() == scaler.state_dict()
+    assert new_objects[1].state_dict() == scaler.state_dict()
+    assert_same_state(new_objects[2]["scale"], losses["scale"])
 
 
 def test_restoring_other_training_objects_is_an_error(tmp_path):
     config = toy_config()
     model = toy_model(config)
-    optimizer, scheduler, scaler = training_objects(model)
-    ckpt.save_training_state(tmp_path / "last.pt", model, config, 5, epoch=1, optimizer=optimizer, scaler=scaler)
-    state = ckpt.load_training_state(tmp_path / "last.pt")
-    with pytest.raises(ValueError, match="saved with no scheduler, but one was given"):
-        state.restore(optimizer, scheduler, scaler)
+    optimizer, scaler, losses = training_objects(model)
+    path = tmp_path / "last.pt"
+    ckpt.save_training_state(path, model, config, 5, epoch=1, optimizer=optimizer, scaler=scaler, losses=losses)
+    state = ckpt.load_training_state(path)
     with pytest.raises(ValueError, match="saved with a scaler, but none was given"):
-        state.restore(optimizer)
+        state.restore(optimizer, None, losses)
+    with pytest.raises(ValueError, match="other losses: scale, not none"):
+        state.restore(optimizer, scaler)
+    ckpt.save_training_state(path, model, config, 5, epoch=1, optimizer=optimizer)
+    with pytest.raises(ValueError, match="saved with no scaler, but one was given"):
+        ckpt.load_training_state(path).restore(optimizer, scaler)
 
 
-@pytest.mark.parametrize("key", ["header", "epoch", "model", "optimizer", "scheduler", "scaler", "random"])
+@pytest.mark.parametrize("key", ["header", "epoch", "model", "optimizer", "scaler", "losses", "images", "random"])
 def test_incomplete_training_state_is_named(tmp_path, key):
     config, path = toy_config(), tmp_path / "last.pt"
     model = toy_model(config)
@@ -519,10 +644,54 @@ def test_failed_save_keeps_the_previous_file(path, saved, monkeypatch, error):
     before = path.read_bytes()
     monkeypatch.setattr(ckpt, "save_file", fail)
     config = toy_config()
-    with pytest.raises(type(error)):
+    with pytest.raises(
+        type(error), match=r"model\.safetensors could not .*before is unchanged" if str(error) else None
+    ):
         ckpt.save_model(path, toy_model(config), config, 5)
     assert path.read_bytes() == before
     assert os.listdir(path.parent) == [path.name]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs resource limits")
+@pytest.mark.parametrize("save", ["save_training_state", "save_model", "save_config"])
+def test_a_full_disk_is_named_and_keeps_the_previous_file(tmp_path, save):
+    """A limit on the size of files stands in for a full disk. PyTorch's own message names neither."""
+    code = """
+import resource, signal, sys
+import torch
+from torch import nn
+from pi_torchreid import Backbone, Config, Preprocess, ReIDModel, checkpoint
+from pi_torchreid.config import save_config
+
+class Tiny(Backbone):
+    preprocess = Preprocess((32, 16))
+
+backbone = Tiny()
+backbone.layer = nn.Linear(300, 300)
+model, config, path = ReIDModel(backbone, nn.Identity()), Config(), sys.argv[1]
+saves = {
+    "save_model": lambda: checkpoint.save_model(path, model, config, 5),
+    "save_config": lambda: save_config(config, path),
+    "save_training_state": lambda: checkpoint.save_training_state(
+        path, model, config, 5, epoch=1, optimizer=torch.optim.SGD(model.parameters())
+    ),
+}
+saves[sys.argv[2]]()
+before = open(path, "rb").read()
+signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+resource.setrlimit(resource.RLIMIT_FSIZE, (500, resource.RLIM_INFINITY))
+try:
+    saves[sys.argv[2]]()
+except OSError as error:
+    print(error)
+assert open(path, "rb").read() == before
+"""
+    path = tmp_path / "file"
+    result = subprocess.run([sys.executable, "-c", code, str(path), save], capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stderr
+    assert f"{path} could not be written completely; is the disk full?" in result.stdout
+    assert "before is unchanged" in result.stdout
+    assert os.listdir(tmp_path) == ["file"]
 
 
 def test_killed_save_keeps_the_previous_file(path, saved):
@@ -532,11 +701,11 @@ import sys
 from pathlib import Path
 from safetensors.torch import save_file
 import torch
-from pi_torchreid import checkpoint
+from pi_torchreid.writing import replace_file
 
 state = {"big": torch.ones(50_000_000)}
 while True:
-    checkpoint._write(Path(sys.argv[1]), lambda file: save_file(state, file))
+    replace_file(Path(sys.argv[1]), lambda file: save_file(state, file))
 """
 
     def being_written():
@@ -573,12 +742,12 @@ def test_overlapping_saves_to_one_path_do_not_mix(tmp_path):
 
     def write(file):
         file.write_text("first, ")
-        ckpt._write(path, lambda other: other.write_text("second"))
+        replace_file(path, lambda other: other.write_text("second"))
         assert path.read_text() == "second"
         with file.open("a") as unfinished:
             unfinished.write("now complete")
 
-    ckpt._write(path, write)
+    replace_file(path, write)
     assert path.read_text() == "first, now complete"
     assert os.listdir(tmp_path) == [path.name]
 

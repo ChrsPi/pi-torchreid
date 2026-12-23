@@ -2,7 +2,7 @@
 
 from collections import OrderedDict
 
-from torch import nn
+from torch import Tensor, nn
 from torch.nn import functional
 
 from pi_torchreid._init import init_weights
@@ -40,10 +40,19 @@ class PCBHead(nn.Module):
         init_weights(self)
 
     def forward(self, features: BackboneOutput) -> ReIDOutput:
-        # In training, dropout applies to the metric feature too, as in torchreid.
-        strips = self.dropout(functional.adaptive_avg_pool2d(features.patches, (self.parts, 1)))
+        strips = self._strips(features)
         reduced = self.conv5(strips)
         logits = {f"part_{i}": classifier(reduced[:, :, i, 0]) for i, classifier in enumerate(self.classifier)}
         # Computed last, as in torchreid, so that gradients are summed in the same order.
-        embedding = functional.normalize(strips, dim=1).flatten(1)
+        embedding = self._join(strips)
         return ReIDOutput(embedding, logits, {"global": embedding})
+
+    def embed(self, features: BackboneOutput) -> Tensor:
+        return self._join(self._strips(features))
+
+    def _strips(self, features: BackboneOutput) -> Tensor:
+        # In training, dropout applies to the metric feature too, as in torchreid.
+        return self.dropout(functional.adaptive_avg_pool2d(features.patches, (self.parts, 1)))
+
+    def _join(self, strips: Tensor) -> Tensor:
+        return functional.normalize(strips, dim=1).flatten(1)

@@ -1,10 +1,12 @@
+from pathlib import Path
+
 from pydantic import ValidationError
 import pytest
 import yaml
 
-from pi_torchreid.config import Config, apply_overrides, load_config
+from pi_torchreid.config import Config, apply_overrides, load_config, save_config
 
-# The example in docs/design/core-api.md.
+# Like the example in docs/design/core-api.md, with more options.
 EXAMPLE = """
 model:
   init: pretrained
@@ -20,10 +22,11 @@ data:
   test: [market1501, {name: cuhk03, labeled: true}]
   sampler: {name: identity, images_per_id: 4}
   transforms: [{name: RandomHorizontalFlip}, {name: random_erase, p: 0.5}]
+  workers: 8
 optim:
   {name: AdamW, lr: 3e-4, backbone_lr: 3.0e-5, layer_decay: 0.75, weight_decay: 0.05, eps: 1e-6}
 train: {trainer: standard, epochs: 60, batch_size: 64, warmup_epochs: 5, precision: bf16, seed: 1}
-eval: {metric: cosine}
+eval: {metric: cosine, batch_size: 100, every: 10}
 """
 
 
@@ -56,6 +59,17 @@ def test_dump_reads_back_equal(load):
     config = load(EXAMPLE)
     assert Config.model_validate(config.model_dump(mode="json")) == config
     assert Config.model_validate_json(config.model_dump_json()) == config
+
+
+def test_saved_config_loads_equal(load, tmp_path):
+    texts = ["3e-4", "1e5", "0.5", "yes", "null", "a: b", "", "é", "two\nlines"]
+    config = load(EXAMPLE, "optim.tiny=1e-9", "optim.none=null")
+    config.data.eval_transforms = [{"name": "x", "texts": texts, "pairs": [[1, 2.0], []]}]
+    save_config(config, tmp_path / "saved.yaml")
+    saved = load_config(tmp_path / "saved.yaml")
+    assert saved == config
+    assert saved.data.eval_transforms[0].options["texts"] == texts
+    assert load_config(tmp_path / "saved.yaml", ["losses.1.margin=0.4"]).losses[1].options["margin"] == 0.4
 
 
 def test_empty_file_gives_the_defaults(load):
@@ -130,6 +144,9 @@ def test_misspelt_override_is_an_error(load):
         "train: {schedule: {name: step}}",
         "train: {schedule: {milestones: [3]}}",
         "eval: {metric: manhattan}",
+        "data: {workers: -1}",
+        "eval: {batch_size: 0}",
+        "eval: {every: -1}",
     ],
 )
 def test_wrong_values_are_errors(load, text):
@@ -213,6 +230,22 @@ def test_overrides(load):
     assert config.losses[1].options["margin"] == 0.5
     assert config.optim.backbone_lr is None
     assert config.train.compile is True
+
+
+def test_a_config_that_cannot_be_written_leaves_the_old_one(tmp_path, monkeypatch):
+    path = tmp_path / "config.yaml"
+    save_config(Config(), path)
+    before = path.read_text()
+
+    def full(self, text, encoding=None):
+        self.write_bytes(b"")
+        raise OSError("no space left")
+
+    monkeypatch.setattr(Path, "write_text", full)
+    with pytest.raises(OSError, match=r"config\.yaml could not be written completely; is the disk full\?"):
+        save_config(Config(train={"epochs": 2}), path)
+    assert path.read_text() == before
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def test_overrides_add_missing_sections(load):

@@ -54,14 +54,16 @@ class Preprocess:
             if image.dtype != torch.uint8 or image.ndim != 3 or image.shape[0] != 3:
                 raise ValueError(f"Expected a uint8 [3, H, W] tensor, got {image.dtype} {list(image.shape)}")
         else:
-            image = image.convert("RGB")
+            image = image if image.mode == "RGB" else image.convert("RGB")  # which would copy it
         image = tvf.resize(image, list(self.size), InterpolationMode(self.interpolation), antialias=True)
         return image if isinstance(image, Tensor) else tvf.pil_to_tensor(image)
 
     def normalize(self, images: Tensor) -> Tensor:
         """Turns ``uint8 [..., 3, H, W]``, one image or a batch on any device, into model input."""
         images = tvf.to_dtype(images, torch.float32, scale=True)
-        return tvf.normalize(images, list(self.mean), list(self.std))
+        # Given lists, tvf.normalize copies them to a GPU and waits for all the work queued there.
+        mean, std = (torch.tensor(v).to(images.device, non_blocking=True) for v in (self.mean, self.std))
+        return tvf.normalize(images, mean, std)
 
     def __call__(self, image: Image.Image | Tensor) -> Tensor:
         """Resizes and normalises one image."""

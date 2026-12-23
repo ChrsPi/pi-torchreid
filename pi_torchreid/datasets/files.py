@@ -1,0 +1,140 @@
+"""What the built-in datasets share: options, file names, archives and random splits."""
+
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+import gzip
+import logging
+from pathlib import Path
+import re
+import tarfile
+import tempfile
+from typing import Any
+import zipfile
+import zlib
+
+__all__ = [
+    "GUIDE",
+    "OLD_DEFAULT_SEED",
+    "check_flag",
+    "check_split",
+    "extract_dataset",
+    "fill_at_once",
+    "parse_names",
+]
+
+logger = logging.getLogger(__name__)
+
+GUIDE = "See https://github.com/ChrsPi/pi-torchreid/blob/main/docs/datasets.rst for where to get it."
+
+# Random splits are those that torchreid made when it prepared a dataset in a run with its
+# default seed, for files in sorted order.
+OLD_DEFAULT_SEED = 1
+
+
+def check_split(dataset: str, split: Any, count: int) -> int:
+    """Returns ``split`` if it is a whole number from 0 to ``count - 1``."""
+    if isinstance(split, bool) or not isinstance(split, int) or not 0 <= split < count:
+        expected = "only split 0" if count == 1 else f"splits 0 to {count - 1}"
+        raise ValueError(f"{dataset} has {expected}, got split {split!r}")
+    return split
+
+
+def check_flag(dataset: str, option: str, value: Any) -> bool:
+    """Returns ``value`` if it is a boolean. Text such as "detected" would count as true."""
+    if not isinstance(value, bool):
+        raise ValueError(f"{dataset}: {option} must be true or false, got {value!r}")
+    return value
+
+
+def parse_names(paths: Iterable[Path], pattern: str) -> list[tuple]:
+    """Returns ``(path, *numbers)`` per image, with the numbers in the groups of ``pattern``.
+
+    Only the file name is searched. One without a match is an error, because a label that is
+    silently missing or wrong would go unnoticed.
+    """
+    regex = re.compile(pattern)
+    images = []
+    for path in paths:
+        match = regex.search(path.name)
+        if match is None:
+            raise ValueError(f"{path} does not have the name of an image of this dataset, which matches {pattern}")
+        images.append((str(path), *map(int, match.groups())))
+    return images
+
+
+@contextmanager
+def fill_at_once(folder: Path) -> Iterator[Path]:
+    """Yields a new folder that becomes ``folder`` when the block ends without an error.
+
+    A half-filled folder is therefore never taken for a complete one, and interrupted work
+    is done again at the next start.
+    """
+    with tempfile.TemporaryDirectory(dir=folder.parent, prefix="unfinished-") as temporary:
+        unfinished = Path(temporary) / folder.name
+        unfinished.mkdir()
+        yield unfinished
+        try:
+            unfinished.rename(folder)
+        except OSError:
+            if not folder.is_dir():  # otherwise another process was faster
+                raise
+
+
+def extract_dataset(folder: Path, archive_name: str, *, url: str | None = None, source: str) -> None:
+    """Makes sure that ``folder`` exists, if need be from the archive beside it.
+
+    The archive must hold a folder of the same name; anything else in it is dropped. If it is
+    missing too, it is downloaded from ``url``. It is kept after that.
+
+    Args:
+        url: a file on Google Drive. There are none with plain HTTP, where anybody on the way
+            could send another file.
+        source: which files are expected where, and where to get them, for error messages.
+    """
+    if folder.is_dir():
+        return
+    archive = folder.parent / archive_name
+    if not archive.is_file():
+        if url is None:
+            raise FileNotFoundError(f"There is neither {folder} nor {archive}. {source}")
+        _download(url, archive, source)
+
+    logger.info("Extracting %s", archive)
+    with fill_at_once(folder) as unfinished:
+        try:
+            _extract(archive, unfinished.parent)
+        except (zipfile.BadZipFile, tarfile.TarError, gzip.BadGzipFile, zlib.error, EOFError) as error:
+            retry = "Delete it to download it again, or replace it." if url else "Replace it."
+            raise ValueError(f"{archive} is damaged or unsafe: {error}. {retry}") from error
+        if not any(unfinished.iterdir()):
+            raise ValueError(f"{archive} has no files in a folder {folder.name}. {source}")
+
+
+def _extract(archive: Path, folder: Path) -> None:
+    if zipfile.is_zipfile(archive):
+        with zipfile.ZipFile(archive) as file:
+            file.extractall(folder)  # drops ".." and absolute paths itself
+        return
+    if not hasattr(tarfile, "data_filter"):  # early releases of Python 3.10 and 3.11
+        raise RuntimeError(f"This version of Python cannot extract {archive} safely. Update it, or extract it yourself")
+    with tarfile.open(archive) as file:
+        file.extractall(folder, filter="data")
+
+
+def _download(url: str, archive: Path, source: str) -> None:
+    logger.info("Downloading %s to %s", url, archive)
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=archive.parent, prefix="unfinished-") as temporary:
+        unfinished = Path(temporary) / archive.name
+        try:
+            import gdown
+
+            gdown.download(url, str(unfinished), quiet=False)
+            # A server that lost the file often answers with a web page.
+            if not zipfile.is_zipfile(unfinished) and not tarfile.is_tarfile(unfinished):
+                raise ValueError("what the server sent is not an archive")
+        except Exception as error:
+            raise FileNotFoundError(
+                f"There is no {archive}, and downloading it from {url} failed: {error or type(error).__name__}. {source}"
+            ) from error
+        unfinished.replace(archive)

@@ -1,23 +1,21 @@
 """Saving and loading models, and the state of an unfinished training run.
 
 ``model.safetensors`` is for sharing and holds the weights and a JSON :class:`Header`.
-``last.pt`` is for resuming, and also holds the optimiser, the schedule and the random
-states. Both name everything needed to rebuild the model, so loading them downloads
-nothing. Neither can run code: a name inside a file only selects a component that is
+``last.pt`` is for resuming, and also holds the state of the optimiser, the losses and the
+random generators. Both name everything needed to rebuild the model, so loading them
+downloads nothing. Neither can run code: a name inside a file only selects a component that is
 already registered, and is never imported.
+
+Only ``last.pt`` keeps local paths, because resuming needs them. It stays where the run is.
 """
 
-from collections.abc import Callable, Iterable, Mapping
-import contextlib
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 import json
 import logging
-import os
 from pathlib import Path
 import random
-import shutil
-import tempfile
-import time
+import re
 from typing import Any, Literal
 
 import numpy as np
@@ -32,6 +30,7 @@ from pi_torchreid.config import Config, ModelConfig
 from pi_torchreid.model import ReIDModel, build_model
 from pi_torchreid.preprocess import Preprocess
 from pi_torchreid.registry import BACKBONES, HEADS, load_plugins
+from pi_torchreid.writing import replace_file
 
 __all__ = [
     "FORMAT",
@@ -49,8 +48,24 @@ __all__ = [
 # Raise this when an older library would misread a new file. Added fields do not need it.
 FORMAT = 1
 _HEADER_KEY = "pi_torchreid"
-_ABANDONED_AFTER = 3600  # seconds without a write after which an unfinished save counts as killed
-_TRAINING_STATE = {"header", "epoch", "model", "optimizer", "scheduler", "scaler", "random"}
+# A local path at the start of a text, or in it after a quote, a space or a sign such as "=".
+# "timm/vit_small" and "https://example.org/a" are none.
+_LOCAL_PATH = re.compile(
+    r"""
+    ^\s*/ | (?<![a-z])(?:file:|[a-z]:[/\\]) | \\\\  # /data, file:///data, C:\data, \\server\data
+    | (?:^|(?<=[\s"'`=,;:|(\[{<]))(?:
+        /[^\s/]                                     # /data
+        | \\[^\\]+\\                                # \data\labels.csv, on the current drive
+        | ~[^/\\\s]*(?:[/\\]|$)                     # ~/data, ~name/data
+        | \.\.?[/\\]                                # ../data
+        | \$\{?\w+\}?[/\\] | %\w+%[/\\]             # $HOME/data, %USERPROFILE%\data
+    )
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
+# A home folder itself, whose last part is a user name: /home/name, C:\Users\name or ~name.
+_HOME = re.compile(r"(?:(?:^|[/\\])(?:home|users)[/\\]+[^/\\]+|^\s*~(?:[a-z_][^/\\]*)?)[/\\]*\s*$", re.IGNORECASE)
+_TRAINING_STATE = {"header", "epoch", "model", "optimizer", "scaler", "losses", "images", "random"}
 
 logger = logging.getLogger(__name__)
 
@@ -96,12 +111,22 @@ def save_model(
 ) -> None:
     """Saves a :class:`ReIDModel` for sharing. Its preprocessing and metric go with it.
 
+    The file leaves out where things are on this machine. ``data.root`` returns to its
+    default and ``model.init`` keeps only a file's name. In the rest of the config, a text
+    with a ``/`` or ``\\`` keeps only what follows the last one. The ``model`` section, which
+    is needed to rebuild the model, and the other fields of the header may hold names such as
+    ``timm/vit_small``, so there only what looks like a local path is shortened. A bare
+    relative path, such as ``labels/x.txt``, cannot be told from a name and stays.
+
+    A backbone or head that reads a file given by an option therefore cannot be rebuilt. It
+    should keep what it read as weights.
+
     Args:
         config: the config the model was built from.
         training_data: dataset names. Defaults to those in ``config.data.train``.
         results: dataset name -> metric name -> value.
     """
-    header = _make_header(model, config, num_classes, training_data, results, weights_licence)
+    header = _without_local_paths(_make_header(model, config, num_classes, training_data, results, weights_licence))
     names = _plain_names(model)
     state = {}
     for name, value in model.state_dict().items():
@@ -112,7 +137,7 @@ def save_model(
         state[names[name]] = value.detach().to("cpu", copy=True).contiguous()
     # Other tools expect "format": "pt" in files written from PyTorch.
     metadata = {"format": "pt", _HEADER_KEY: header.model_dump_json()}
-    _write(Path(path), lambda file: save_file(state, file, metadata))
+    replace_file(path, lambda file: save_file(state, file, metadata))
 
 
 def read_header(path: str | Path) -> Header:
@@ -200,25 +225,30 @@ class TrainingState:
     header: Header
     model: ReIDModel  # on the CPU, in train mode
     epoch: int  # finished epochs
-    states: dict[str, Any]  # of the optimiser, scheduler, scaler and random generators
+    images: str | None  # what the run was trained on, as given to save_training_state
+    states: dict[str, Any]  # of the optimiser, scaler, losses and random generators
 
     @property
     def config(self) -> Config:
         return self.header.config
 
-    def restore(self, optimizer: Any, scheduler: Any = None, scaler: Any = None) -> None:
+    def restore(self, optimizer: Any, scaler: Any = None, losses: Mapping[str, nn.Module] | None = None) -> None:
         """Restores the training objects and the global random states.
 
         Call it last: building a model or optimiser may use random numbers.
         """
-        targets = {"optimizer": optimizer, "scheduler": scheduler, "scaler": scaler}
-        for name, target in targets.items():
-            if (target is None) != (self.states[name] is None):
-                was, given = ("no ", "one") if self.states[name] is None else ("a ", "none")
-                raise ValueError(f"The run was saved with {was}{name}, but {given} was given")
-        for name, target in targets.items():
-            if target is not None:
-                target.load_state_dict(self.states[name])
+        if (scaler is None) != (self.states["scaler"] is None):
+            was, given = ("no", "one") if self.states["scaler"] is None else ("a", "none")
+            raise ValueError(f"The run was saved with {was} scaler, but {given} was given")
+        losses = losses or {}
+        if losses.keys() != self.states["losses"].keys():
+            before, now = (", ".join(names) or "none" for names in (self.states["losses"], losses))
+            raise ValueError(f"The run was saved with other losses: {before}, not {now}")
+        optimizer.load_state_dict(self.states["optimizer"])
+        if scaler is not None:
+            scaler.load_state_dict(self.states["scaler"])
+        for name, loss in losses.items():
+            loss.load_state_dict(self.states["losses"][name])
         _set_random_states(self.states["random"])
 
 
@@ -230,32 +260,39 @@ def save_training_state(
     *,
     epoch: int,
     optimizer: Any,
-    scheduler: Any = None,
     scaler: Any = None,
+    losses: Mapping[str, nn.Module] | None = None,
+    images: str | None = None,
 ) -> None:
-    """Saves everything needed to continue a run after ``epoch`` finished epochs."""
+    """Saves everything needed to continue a run after ``epoch`` finished epochs.
+
+    Args:
+        losses: by name. Their buffers are saved, such as running averages.
+        images: a text that identifies the training images, to compare when resuming.
+    """
     names = _plain_names(model)
     state = {
-        # The same text as in model.safetensors, so that both files are checked alike.
+        # The same form as in model.safetensors, so that both files are checked alike.
         "header": _make_header(model, config, num_classes).model_dump_json(),
         "epoch": epoch,
         "model": {names[name]: value for name, value in model.state_dict().items()},
         "optimizer": optimizer.state_dict(),
-        "scheduler": None if scheduler is None else scheduler.state_dict(),
         "scaler": None if scaler is None else scaler.state_dict(),
+        "losses": {name: loss.state_dict() for name, loss in (losses or {}).items()},
+        "images": images,
         "random": _random_states(),
     }
 
     def write(file: Path) -> None:
         torch.save(state, file)
-        # A custom scheduler may hold objects that safe loading refuses. Find out now, not
+        # An optimiser or loss may hold objects that safe loading refuses. Find out now, not
         # when the run has to be resumed. With mmap no tensor is read, so this is cheap.
         try:
             torch.load(file, map_location="cpu", weights_only=True, mmap=True)
         except Exception as error:
             raise ValueError(f"The training state could not be loaded again, so it was not saved: {error}") from error
 
-    _write(Path(path), write)
+    replace_file(path, write)
 
 
 def load_training_state(path: str | Path) -> TrainingState:
@@ -271,7 +308,8 @@ def load_training_state(path: str | Path) -> TrainingState:
             f"{path} was not written by pi_torchreid.checkpoint.save_training_state: it has no {', '.join(missing)}"
         )
     header = _parse_header(state.pop("header"), path)
-    return TrainingState(header, _rebuild(header, state.pop("model"), path), state.pop("epoch"), state)
+    model = _rebuild(header, state.pop("model"), path)
+    return TrainingState(header, model, state.pop("epoch"), state.pop("images"), state)
 
 
 def _random_states() -> dict[str, Any]:
@@ -320,6 +358,32 @@ def _make_header(
         results=results or {},
         plugins=_plugins_used(config.model),
     )
+
+
+def _without_local_paths(header: Header) -> Header:
+    values = header.model_dump(mode="json")
+    config = values.pop("config")
+    del config["data"]["root"]
+    model = config.pop("model")
+    model["init"] = _last_part(model["init"])  # may be a relative path
+    config = _shorten(config, re.compile(r"[/\\]")) | {"model": model}
+    return Header.model_validate(_shorten(values | {"config": config}, _LOCAL_PATH))
+
+
+def _shorten(value: Any, path: re.Pattern[str]) -> Any:
+    """Keeps only the last part of each text in which ``path`` is found, also in mapping keys."""
+    if isinstance(value, dict):
+        return {_shorten(key, path): _shorten(item, path) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_shorten(item, path) for item in value]
+    return _last_part(value) if isinstance(value, str) and path.search(value) else value
+
+
+def _last_part(path: str) -> str:
+    """Splits by hand, because pathlib knows only the paths of the system it runs on."""
+    if _HOME.search(path):
+        return "~"
+    return re.split(r"[/\\]", path.rstrip("/\\"))[-1]
 
 
 def _parse_header(text: str, path: str | Path) -> Header:
@@ -419,34 +483,3 @@ def _plain_names(model: nn.Module) -> dict[str, str]:
                 plain = parents[prefix] + plain[len(prefix) :]
         names[name] = plain
     return names
-
-
-def _write(path: Path, write: Callable[[Path], None]) -> None:
-    """Replaces ``path`` only once the new file is complete and on disk."""
-    path = path.resolve()  # replaces the file behind a symbolic link, not the link
-    path.parent.mkdir(parents=True, exist_ok=True)
-    _remove_abandoned(path)
-    # A folder, because safetensors writes to a randomly named file beside the one it is
-    # given. One per save, so that two runs saving to the same path cannot mix their files.
-    folder = Path(tempfile.mkdtemp(prefix=f"{path.name}.tmp-", dir=path.parent))
-    try:
-        temporary = folder / path.name
-        # safetensors makes files that only their owner can read, so note the usual mode.
-        temporary.touch()
-        mode = temporary.stat().st_mode
-        write(temporary)
-        temporary.chmod(mode)
-        with open(temporary, "rb+") as file:
-            os.fsync(file.fileno())
-        os.replace(temporary, path)
-    finally:
-        shutil.rmtree(folder)
-
-
-def _remove_abandoned(path: Path) -> None:
-    """Removes what killed saves to ``path`` left, but nothing that may still be written."""
-    for folder in path.parent.iterdir():
-        if folder.name.startswith(f"{path.name}.tmp-"):
-            with contextlib.suppress(FileNotFoundError):  # another run finished or removed it
-                if time.time() - max(file.stat().st_mtime for file in (folder, *folder.iterdir())) > _ABANDONED_AFTER:
-                    shutil.rmtree(folder)

@@ -145,6 +145,7 @@ class OSNet(Backbone):
         super().__init__()
         self.preprocess = Preprocess(input_size or (256, 128))
         self.source = _IMAGENET_URLS[variant]
+        self.channels_last = variant == "osnet_x1_0"  # narrower and AIN variants are not faster
 
         family, width = variant.split("_x")
         ain = family == "osnet_ain"

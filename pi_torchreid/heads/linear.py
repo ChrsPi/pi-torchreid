@@ -1,6 +1,6 @@
 """The head of the original OSNet and ResNet models."""
 
-from torch import nn
+from torch import Tensor, nn
 
 from pi_torchreid._init import init_weights
 from pi_torchreid.registry import HEADS
@@ -21,3 +21,6 @@ class LinearHead(nn.Module):
     def forward(self, features: BackboneOutput) -> ReIDOutput:
         pooled = features.pooled
         return ReIDOutput(pooled, {"global": self.classifier(pooled)}, {"global": pooled})
+
+    def embed(self, features: BackboneOutput) -> Tensor:
+        return features.pooled
