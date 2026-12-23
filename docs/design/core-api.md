@@ -1,6 +1,6 @@
 # Core API design
 
-Status: approved. Steps 1 to 5 of the [implementation](#implementation-steps) are done.
+Status: approved. Steps 1 to 6 of the [implementation](#implementation-steps) are done.
 
 ## The design in brief
 
@@ -48,9 +48,9 @@ Measured on one RTX 4070 Ti SUPER with the finished trainer: batch 64, bf16, ran
 - **Small backbones come first.** PE-Core Small is about as fast as ResNet-50. The ViT-B models are roughly 2 to 3 times slower to train.
 - **Every results table** lists training time to the final result, training and inference throughput, memory, and embedding size. Embedding size drives search cost: `pcb_p6` gives 12,288 numbers per image, a ViT-S gives 384.
 - **Extraction and evaluation skip the classifiers.** `forward` also computes logits in eval mode, so that its output always has the same fields. For PCB, `ReIDModel.embed` is about 8% faster than `forward` on single images and 1% on batches of 64. For heads with one classifier there is no measurable difference.
-- **`pi-torchreid benchmark`** produces the model figures for any config, including external plugins.
+- **`pi-torchreid benchmark`** produces the model figures for any config, including external plugins. It measures as described above the table, so for example the `pcb_p6` row is `benchmark --config market1501_pe_core_s16 "model.backbone={name: resnet50, last_stride: 1}" "model.head={name: pcb}"`. Memory is what tensors took at most, in units of 10^9 bytes. The speeds need a GPU that does nothing else.
 - **Data loading is part of speed.** The trainer logs the share of time spent waiting for data, because decoding images can easily take longer than a small model's training step. Only time in which the GPU stood still counts, so it is a low estimate: a slow loader costs a small model up to about 0.1 more than the share says.
-- **Memory format:** a backbone can set `channels_last = True`, and the trainer then uses that format on a GPU. ResNet-50 and `osnet_x1_0` do, for training steps that are 15 to 20% shorter. Narrow OSNets get slower, and ViTs do not change.
+- **Memory format:** a backbone can set `channels_last = True`, and training, evaluation and extraction then use that format on a GPU. ResNet-50 and `osnet_x1_0` do, for training steps that are 15 to 20% shorter. Narrow OSNets get slower, and ViTs do not change. All three must do the same, because a GPU rounds differently in each format: only then does `eval` repeat the results of the run exactly.
 - `train.compile: true` turns on `torch.compile` for training steps. It made them 20 to 30% shorter for ResNet-50, PCB, `osnet_x1_0` and a ViT-S. It is off by default because it delays the start by up to a minute, and again when a frozen backbone starts to learn. Evaluation always runs the uncompiled model, and saved files are the same.
 
 ## Model interface
@@ -247,14 +247,33 @@ Options must be plain JSON values, because checkpoints store the config as JSON:
 ```bash
 pi-torchreid train   --config market1501_pe_core_s16 data.root=/data
 pi-torchreid train   --resume runs/my_run/last.pt
-pi-torchreid eval    --weights model.safetensors 'data.test=[msmt17]'
+pi-torchreid eval    --weights model.safetensors data.root=/data 'data.test=[msmt17]'
 pi-torchreid extract --weights model.safetensors --images crops/ --out features.npz
 pi-torchreid convert old_pcb.pth --arch pcb_p6 --out model.safetensors
 pi-torchreid benchmark --config market1501_pe_core_s16
 pi-torchreid list    heads
 ```
 
-`--config` takes a file or the name of a recipe shipped in the package. `eval`, `extract` and `--resume` rebuild the model from the file and never download pretrained weights. Each command is a thin wrapper over a Python function.
+`--config` takes a file or the name of a recipe shipped in the package, as `load_config` does. `eval`, `extract` and `--resume` rebuild the model from the file and never download pretrained weights. `python -m pi_torchreid` is the same command. Each one is a thin wrapper over a Python function:
+
+| Command | Function | Printed to stdout |
+|---|---|---|
+| `train` | `train`, `resume` | results, as one line of JSON |
+| `eval` | `evaluate` | results, as one line of JSON |
+| `extract` | `extract` | nothing; the file holds everything |
+| `convert` | `legacy.convert_torchreid` | nothing |
+| `benchmark` | `benchmark` | the figures, as one line of JSON |
+| `list` | `Registry.names`, `config.recipe_names` | one name per line |
+
+- **Recipes** are YAML files in `pi_torchreid/recipes/`: `market1501_pe_core_s16`, `market1501_resnet50`, `market1501_pcb_p6` and `market1501_osnet_x1_0`. They are starting points until step 8 tunes them, and each names the source of its settings.
+- **The folder of a run** is `runs/<config name>`, or `--run-dir`. A resumed run stays in its folder and takes its settings from there, so `--resume` accepts no overrides.
+- **A shared file does not keep `data.root`,** so `eval` needs it unless the datasets are in `reid-data`.
+- **An override that would change nothing is an error.** `eval` accepts `data.root`, `data.test`, `data.eval_transforms`, `data.workers`, `eval.metric`, `eval.rerank`, `eval.batch_size` and `train.seed`, which seeds random `eval_transforms`. `benchmark` accepts `model` except `init`, `losses`, `optim` except `lr` and `backbone_lr`, and `train.batch_size`, `train.precision`, `train.compile` and `train.trainer`.
+- **`extract`** searches a folder and its subfolders for images, and writes an `.npz` that NumPy reads without pickle: `embeddings` (float32), `paths` relative to the folder, by which the rows are sorted, and `metric`, the distance to compare them with. It calculates in fp32 unless `--precision` says otherwise. The name must end in `.npz`, so that a slip cannot replace the model.
+- **`benchmark`** needs no dataset. It times the trainer's own `training_step`, and `embed`, on random images, and takes less than a minute for the models above.
+- **Messages** go to stderr. Those of a training run also go to `train.log` in its folder, from the moment the run starts: until then a mistake in the config leaves no file. A few show only in the first batch, such as a `streams` pattern that fits nothing. Only the command line sets up logging; importing the library does not.
+- **Mistakes** give a message without a traceback and exit code 1, or 2 for wrong arguments. A missing file always counts as one. Another error does if its type stands for wrong input, and a `raise` statement in this library gave its message, or in a component that refused its options while it was built. All else is a defect and keeps its traceback, such as a layer that gets a wrong shape, or Python's own `TypeError` for `None + 1`.
+- **Ctrl-C** ends a run with exit code 130 and prints the command that continues it after the last finished epoch. In the first two seconds, while Python imports the library, it still shows a traceback.
 
 ## Preprocessing
 
@@ -272,14 +291,14 @@ results = pi_torchreid.resume("runs/my_run/last.pt")
 results = pi_torchreid.evaluate(model, config)           # the datasets in data.test
 ```
 
-A run's folder holds `config.yaml` (every value filled in), `last.pt` (written after each epoch), TensorBoard events, and at the end `model.safetensors` with the results. The model is that of the last epoch. None is chosen by its results, because those come from the test sets. An existing run is never overwritten.
+A run's folder holds `config.yaml` (every value filled in), `last.pt` (written after each epoch), TensorBoard events, `train.log` if the command line started it, and at the end `model.safetensors` with the results. The model is that of the last epoch. None is chosen by its results, because those come from the test sets. An existing run is never overwritten, and two processes cannot train in one folder: the first holds a lock, `running.lock`, which the system releases however the process ends. Windows and some network drives have no such lock.
 
 - **Repeatable:** which images form a batch, and how each is transformed, depend only on the seed, the epoch and the position in the epoch. They do not depend on the number of workers. A resumed run therefore matches an uninterrupted one, bit for bit in our tests on a CPU and on one GPU. While training, the trainer makes cuDNN use deterministic algorithms, which fp32 needs for this and which cost no measurable speed. `random_patch` is the exception, because each worker collects patches from the images it has seen.
-- **Mistakes come first:** the trainer builds everything before it writes a file or trains a step, including the test datasets and `eval_transforms`, and checks that re-ranking fits in memory.
+- **Mistakes come first:** the trainer builds everything before it writes a file or trains a step, including the test datasets and `eval_transforms`. It tries the transforms on a blank image, and checks that re-ranking fits in memory.
 - **Resuming** takes the settings from the run's `config.yaml`. There, `data.root`, `data.workers`, `train.compile` and everything about evaluation may be edited. Any other change is an error, because the result would belong to neither config. So are other training images: `last.pt` holds a code for their names, labels and order. To train longer, start a new run with `model.init` set to the finished `model.safetensors`.
 - **Freezing:** `freeze_backbone_epochs` leaves the backbone's weights and batch-norm statistics as they are. When it starts to learn, it gets a warmup of its own, because by then the head's may be over.
 - **A loss that is not finite stops the run** before weights change, and weights that are not finite are never saved to `last.pt`. The check does not make the GPU wait. Only `fp16` does, because it reads the loss scale at each step.
-- **Another trainer** can subclass `Trainer` and replace single steps, such as `start_epoch`, `compute_losses` or `log`.
+- **Another trainer** can subclass `Trainer` and replace single steps, such as `start_epoch`, `compute_losses` or `log`. `benchmark` replaces `load_data` and `build_loader`, to time the rest without a dataset.
 - **Loss precision:** the model runs under autocast; losses run outside it and get float32 values.
 - **Evaluation runs in full precision**, as today, and leaves the training state untouched. It first gives back the GPU memory that PyTorch keeps for training steps, which it may need.
 - **Files are replaced, never overwritten:** `config.yaml`, `last.pt` and `model.safetensors` each appear only once complete, so a full disk or a killed process leaves the previous one.
@@ -359,7 +378,7 @@ Each step is one reviewable change that keeps tests passing. New code sits besid
 | 4 | timm adapter | All four families pass at 256x128 and a square size with all heads; real weights load; Swin and Hiera are rejected |
 | 5 | Datasets, transforms, losses, optimiser, `Trainer`, `evaluate` | Per-layer rates checked; OSNet, ResNet-50 and PCB metrics match today's; a per-source protocol works on toy data; a resumed run matches an uninterrupted one; time spent waiting for data is logged |
 | 6 | Command line | Installed wheel, outside the repo, trains, resumes, evaluates, extracts and benchmarks |
-| 7 | Move `FeatureExtractor`, tools and docs; delete the old path | No yacs or old engine left; full suite passes |
+| 7 | Move `FeatureExtractor`, tools and docs, with a documentation site for GitHub Pages; delete the old path | No yacs or old engine left; the site builds without warnings; full suite passes |
 | 8 | Market1501 and MSMT17 recipes, including classic ResNet-50 and PCB; compare Apache backbones | One command reproduces each result; accuracy and speed reported together; default backbone confirmed |
 | 9 | VeRi-776, WildlifeReID-10k and cross-dataset results | Protocols and licences checked against their sources; published as in step 8 |
 

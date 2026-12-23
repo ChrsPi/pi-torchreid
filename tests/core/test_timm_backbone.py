@@ -223,9 +223,9 @@ def test_options_the_adapter_controls_are_rejected(option):
 
 
 def test_wrong_names_and_options_are_errors():
-    with pytest.raises(RuntimeError, match="Unknown model"):
+    with pytest.raises(ValueError, match="Unknown model.*Did you mean .*vit_small_patch16_224"):
         TimmBackbone(None, False, model="vit_smal_patch16_224")
-    with pytest.raises(RuntimeError, match="Invalid pretrained tag"):
+    with pytest.raises(ValueError, match="no weights 'webli'. Available: .*dino"):
         TimmBackbone(None, False, model="vit_small_patch16_224.webli")
     with pytest.raises(TypeError, match="drop_path_rat"):
         small(PLAIN_VIT, drop_path_rat=0.1)

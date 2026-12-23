@@ -99,3 +99,8 @@ jobs:
 
           uv pip install --torch-backend cpu --reinstall-package pi-torchreid dist-ext/*.whl
           venv/bin/python -c "from pi_torchreid.metrics.rank import IS_CYTHON_AVAI as c; assert c"
+
+      - name: Train, resume, evaluate, extract and benchmark with the installed wheel
+        run: |
+          cd "$RUNNER_TEMP"
+          venv/bin/python "$GITHUB_WORKSPACE/tests/check_installed.py"

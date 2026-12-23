@@ -200,6 +200,7 @@ def load_for_finetuning(model: nn.Module, path: str | Path) -> list[str]:
 
 
 def _read_model_file(path: str | Path, weights: bool = True) -> tuple[Header, dict[str, Tensor]]:
+    _refuse_folder(path, "model.safetensors")
     try:
         with safe_open(path, "pt") as file:
             text = (file.metadata() or {}).get(_HEADER_KEY)
@@ -207,8 +208,8 @@ def _read_model_file(path: str | Path, weights: bool = True) -> tuple[Header, di
             state = {name: file.get_tensor(name) for name in file.keys()} if weights and header else {}  # noqa: SIM118
     except SafetensorError as error:
         raise ValueError(
-            f"{path} is not a readable .safetensors file ({error}). "
-            "Weights from torchreid must be converted first, see pi_torchreid.legacy."
+            f"{path} is not a readable .safetensors file ({error}). A last.pt can only be resumed. Weights "
+            "from torchreid must be converted first, with 'pi-torchreid convert' or pi_torchreid.legacy."
         ) from error
     if header is None:
         raise ValueError(f"{path} has no pi-torchreid header, so it does not say which model its weights belong to")
@@ -297,12 +298,21 @@ def save_training_state(
 
 def load_training_state(path: str | Path) -> TrainingState:
     """Reads a file written by :func:`save_training_state` and rebuilds its model."""
+    _refuse_folder(path, "last.pt")
+    if Path(path).suffix == ".safetensors":
+        raise ValueError(
+            f"{path} is a finished model, not the last.pt of a run. To train it further, start a new run with "
+            "model.init set to it"
+        )
     try:
         state = torch.load(path, map_location="cpu", weights_only=True)
     except OSError:
         raise
     except Exception as error:
-        raise ValueError(f"{path} is not a readable training state: {error}") from error
+        # Without PyTorch's text, which advises unsafe loading.
+        raise ValueError(
+            f"{path} is not a readable training state: it is damaged, or not the last.pt of a run"
+        ) from error
     if missing := sorted(_TRAINING_STATE - state.keys() if isinstance(state, dict) else _TRAINING_STATE):
         raise ValueError(
             f"{path} was not written by pi_torchreid.checkpoint.save_training_state: it has no {', '.join(missing)}"
@@ -337,6 +347,11 @@ def _set_random_states(states: dict[str, Any]) -> None:
 
 
 # --- shared --------------------------------------------------------------------------
+
+
+def _refuse_folder(path: str | Path, name: str) -> None:
+    if Path(path).is_dir():
+        raise IsADirectoryError(f"{path} is a folder. Give the file in it, as in {Path(path, name)}")
 
 
 def _make_header(

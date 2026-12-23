@@ -1,0 +1,27 @@
+# ResNet-50 on Market-1501, with cross-entropy loss only.
+#
+# A starting point that is not tuned yet: no accuracy is known. The settings are those of
+# torchreid's configs/im_r50_softmax_256x128_amsgrad.yaml, except that:
+# - that file names resnet50_fc512, and this is the plain ResNet-50 its own name promises;
+# - torchreid trained in fp32, which train.precision=fp32 brings back;
+# - this library spares biases and normalisation weights from weight decay.
+model:
+  input_size: [256, 128]
+  backbone: {name: resnet50}
+  head: {name: linear}
+losses:
+  - {name: cross_entropy, label_smoothing: 0.1}
+data:
+  train: [market1501]
+  test: [market1501]
+  sampler: {name: random}
+  transforms:
+    - {name: RandomHorizontalFlip}
+optim: {name: Adam, amsgrad: true, lr: 3.0e-4, weight_decay: 5.0e-4}
+train:
+  epochs: 60
+  batch_size: 32
+  warmup_epochs: 0
+  freeze_backbone_epochs: 5
+  schedule: {name: step, milestones: [20, 40], gamma: 0.1}
+eval: {metric: euclidean}

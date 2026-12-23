@@ -12,6 +12,7 @@ from pi_torchreid.data.transforms import RandomPatch as OldRandomPatch
 from pi_torchreid.data.transforms import build_transforms as old_build_transforms
 from pi_torchreid.data.transforms.backends.torchvision_v2 import TorchvisionV2Backend
 from pi_torchreid.preprocess import IMAGENET_MEAN, IMAGENET_STD
+from pi_torchreid.registry import TRANSFORMS
 from pi_torchreid.transforms import (
     GaussianNoise,
     RandomCrop,
@@ -108,11 +109,25 @@ def test_no_transforms_return_the_image(image):
         ("FiveCrop", {}, "tuple"),
     ],
 )
-def test_wrong_results_name_the_transforms(image, name, options, gave):
+def test_wrong_results_name_the_transforms(name, options, gave):
     with pytest.raises(ValueError, match=rf"RandomErase, {name} gave .*{gave}"):
-        build_transforms([ComponentConfig(name="random_erase"), ComponentConfig(name=name, **options)], SIZE)(
-            image, (0,)
-        )
+        build_transforms([ComponentConfig(name="random_erase"), ComponentConfig(name=name, **options)], SIZE)
+
+
+def test_transforms_are_tried_out_without_leaving_a_trace():
+    seen = []
+
+    def factory():
+        images = []
+        seen.append(images)
+        return lambda image: images.append(image) or image
+
+    state = torch.get_rng_state()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(TRANSFORMS._factories, "keeps", factory)
+        build_transforms([ComponentConfig(name="keeps")], SIZE)
+    assert [len(images) for images in seen] == [1, 0]  # the second is the one returned
+    assert torch.equal(torch.get_rng_state(), state)
 
 
 # --- choosing transforms by name -------------------------------------------------------

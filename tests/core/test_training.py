@@ -6,6 +6,8 @@ import math
 import os
 import random
 import shutil
+import subprocess
+import sys
 import time
 from types import SimpleNamespace
 
@@ -366,6 +368,44 @@ def test_an_existing_run_is_not_overwritten(toy_data, tmp_path, name, advice):
     assert (tmp_path / name).read_text() == "precious"
 
 
+LOCK = """
+import fcntl, sys, time
+file = open(sys.argv[1], "w")
+fcntl.lockf(file, fcntl.LOCK_EX)
+print("locked", flush=True)
+time.sleep(60)
+"""
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no such locks")
+def test_two_processes_do_not_train_in_one_folder(toy_data, tmp_path):
+    config = toy_run_config(toy_data, train={"epochs": 1})
+    lock = tmp_path / "running.lock"
+    other = subprocess.Popen([sys.executable, "-c", LOCK, lock], stdout=subprocess.PIPE)
+    try:
+        assert other.stdout.readline() == b"locked\n"
+        with pytest.raises(FileExistsError, match="Another process is training in"):
+            train(config, tmp_path, device="cpu", before_run=lambda: pytest.fail("too late"))
+        assert list(tmp_path.iterdir()) == [lock]
+    finally:
+        other.kill()
+        other.communicate()
+    assert train(config, tmp_path, device="cpu")  # its lock has gone with it
+    assert not lock.exists()
+
+
+def test_a_folder_that_was_used_in_the_meantime_is_refused(toy_data, tmp_path, monkeypatch):
+    class Slow(Trainer):
+        def __init__(self, *args, **options):
+            super().__init__(*args, **options)
+            (tmp_path / "model.safetensors").write_text("precious")
+
+    monkeypatch.setitem(TRAINERS._factories, "slow", Slow)
+    with pytest.raises(FileExistsError, match="already holds a model"):
+        train(toy_run_config(toy_data, train={"trainer": "slow"}), tmp_path, device="cpu")
+    assert [path.name for path in tmp_path.iterdir()] == ["model.safetensors"]
+
+
 @pytest.mark.parametrize(
     ("section", "values", "message"),
     [
@@ -674,6 +714,12 @@ def test_a_backbone_can_ask_for_channels_last(toy_data, tmp_path, monkeypatch):
     assert resume(tmp_path / "resumed" / "last.pt", device="cuda") == results
     assert_same(weights(tmp_path / "resumed"), weights(tmp_path / "whole"))
     assert not torch.backends.cudnn.deterministic  # the caller's setting is back
+
+    # A loaded model has the usual format, in which the GPU rounds differently.
+    model = load_model(tmp_path / "whole" / "model.safetensors")[0].cuda()
+    assert not model.backbone.conv.weight.is_contiguous(memory_format=torch.channels_last)
+    assert evaluate(model, config) == results
+    assert model.backbone.conv.weight.is_contiguous(memory_format=torch.channels_last)
 
 
 # --- waiting for data ----------------------------------------------------------------

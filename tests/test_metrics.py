@@ -125,9 +125,10 @@ class TestEvaluateRank:
         cmc_py, mAP_py = rank_module.evaluate_rank(
             distmat, q_pids, g_pids, q_camids, g_camids, max_rank=2, use_cython=False
         )
-        cmc_fallback, mAP_fallback = rank_module.evaluate_rank(
-            distmat, q_pids, g_pids, q_camids, g_camids, max_rank=2, use_cython=True
-        )
+        with pytest.warns(UserWarning, match="Cython evaluation"):
+            cmc_fallback, mAP_fallback = rank_module.evaluate_rank(
+                distmat, q_pids, g_pids, q_camids, g_camids, max_rank=2, use_cython=True
+            )
 
         np.testing.assert_allclose(cmc_fallback, cmc_py)
         assert mAP_fallback == pytest.approx(mAP_py)

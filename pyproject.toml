@@ -55,6 +55,9 @@ export = [
     # available for all Python versions: pip install openvino-dev
 ]
 
+[project.scripts]
+pi-torchreid = "pi_torchreid.cli:main"
+
 [project.urls]
 Homepage = "https://github.com/ChrsPi/pi-torchreid"
 Documentation = "https://github.com/ChrsPi/pi-torchreid/tree/main/docs"
@@ -71,6 +74,8 @@ include = ["pi_torchreid*"]
 namespaces = false
 
 [tool.setuptools.package-data]
+# Configs that "pi-torchreid train --config" finds by name.
+pi_torchreid = ["recipes/*.yaml"]
 # Needed to build the optional ranking extension from an sdist.
 "pi_torchreid.metrics.rank_cylib" = ["*.pyx"]
 

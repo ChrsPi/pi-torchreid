@@ -8,13 +8,15 @@ A run lives in one folder:
   the run ends, and is the only file meant for sharing: the others name local paths, and
   TensorBoard's name the computer.
 - ``events.out.tfevents.*``: metrics for TensorBoard.
+- ``train.log``: messages, if the command line started the run.
+- ``running.lock``: only while a process trains here, or after it was killed.
 
 No epoch is chosen by its results, because they come from the test datasets: the best of many
 epochs would look better than the model is on new data.
 """
 
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 import datetime
@@ -26,17 +28,23 @@ import random
 import time
 from typing import Any
 
+try:
+    import fcntl
+except ImportError:  # on Windows
+    fcntl = None
+
 import numpy as np
 import torch
 from torch import Tensor, nn
 
 from pi_torchreid.checkpoint import TrainingState, load_training_state, save_model, save_training_state
 from pi_torchreid.config import Config, load_config, save_config
-from pi_torchreid.datasets.build import check_test_images, load_test_datasets, load_training_data
+from pi_torchreid.datasets.base import Dataset
+from pi_torchreid.datasets.build import TrainingData, check_test_images, load_test_datasets, load_training_data
 from pi_torchreid.evaluation import evaluate
 from pi_torchreid.evaluation.evaluator import check_evaluation
 from pi_torchreid.loading import TrainingLoader, to_device
-from pi_torchreid.model import ReIDModel, autocast, build_model
+from pi_torchreid.model import ReIDModel, autocast, build_model, check_precision, pick_device, set_memory_format
 from pi_torchreid.optimizer import build_optimizer
 from pi_torchreid.registry import LOSSES, TRAINERS, unused_name
 from pi_torchreid.samplers import build_sampler
@@ -46,7 +54,7 @@ from pi_torchreid.types import Batch, Item, ReIDOutput
 
 __all__ = ["Trainer", "resume", "train"]
 
-_CONFIG, _STATE, _MODEL = "config.yaml", "last.pt", "model.safetensors"
+_CONFIG, _STATE, _MODEL, _LOCK = "config.yaml", "last.pt", "model.safetensors", "running.lock"
 
 # Healthy fp16 training settles far above this loss scale, so gradients that still overflow
 # here come from a fault that skipping steps cannot repair.
@@ -69,8 +77,8 @@ class Trainer:
     through :meth:`run`. It may be a subclass that replaces some of the methods below. This
     interface is unstable: it may change until a method with its own trainer has used it.
 
-    - The ``build_*`` methods make the parts. The constructor calls each once, in the order in
-      which they are listed.
+    - :meth:`load_data` and the ``build_*`` methods make the parts. The constructor calls each
+      once, in the order in which they are listed.
     - :meth:`start_epoch` decides what is trained, :meth:`training_step` handles one batch,
       with :meth:`compute_losses` and :meth:`optimize`, and :meth:`train_epoch` is the loop.
     - :meth:`log`, :meth:`save` and :meth:`evaluate` are called by :meth:`run`.
@@ -106,20 +114,17 @@ class Trainer:
     ) -> None:
         self.config = config
         self.run_dir = Path(run_dir)
-        self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
+        self.device = pick_device(device)
         self.epoch = 0
         self.step = 0  # within the epoch
         self.writer: Any = None
         self._warned_about_waiting = False
-        _check_precision(config.train.precision, self.device)
+        check_precision(config.train.precision, self.device)
         if state is None:
             _seed_everything(config.train.seed)
 
-        data = load_training_data(config.data)
+        data, self.test_datasets = self.load_data()
         self.num_classes = data.num_classes
-        self.test_datasets = load_test_datasets(config.data)
-        check_test_images(data, self.test_datasets)
-
         self.images = data.fingerprint(config.data.root)
         if state is not None and state.header.num_classes != data.num_classes:
             raise ValueError(
@@ -141,8 +146,7 @@ class Trainer:
             if value.is_floating_point() and (name in weights or value.isfinite().all())
         ]
         self.model.to(self.device).train()
-        if self.device.type == "cuda" and self.model.backbone.channels_last:
-            self.model.to(memory_format=torch.channels_last)
+        set_memory_format(self.model)
         self.training_model = torch.compile(self.model) if config.train.compile else self.model
         # Noted before anything is frozen: a head or backbone may keep weights fixed for good.
         self._trainable_backbone = [p for p in self.model.backbone.parameters() if p.requires_grad]
@@ -156,6 +160,13 @@ class Trainer:
             self.epoch = state.epoch
 
     # --- parts ---------------------------------------------------------------------------
+
+    def load_data(self) -> tuple[TrainingData, dict[str, Dataset]]:
+        """Reads which images there are to train on, and the test datasets by name."""
+        data = load_training_data(self.config.data)
+        test_datasets = load_test_datasets(self.config.data)
+        check_test_images(data, test_datasets)
+        return data, test_datasets
 
     def build_model(self) -> ReIDModel:
         """Makes the model of a new run. A resumed run takes it from ``last.pt`` instead."""
@@ -225,6 +236,7 @@ class Trainer:
             save_config(config, file)
         # TensorBoard drops what an interrupted run logged from this epoch on.
         self.writer = SummaryWriter(str(self.run_dir), purge_step=self.epoch + 1)
+        self._log_settings()
         if self.epoch == config.train.epochs:
             logger.info("All %d epochs are finished", self.epoch)
         else:
@@ -233,7 +245,7 @@ class Trainer:
             logger.info("Training on %s in %s, %s%s", self.device, config.train.precision, epochs, compiled)
         try:
             while self.epoch < config.train.epochs:
-                with _repeatable_convolutions():
+                with repeatable_convolutions():
                     values = self.train_epoch()
                 self.epoch += 1
                 self.log(self.epoch, values)
@@ -242,6 +254,7 @@ class Trainer:
                     self.evaluate()
             results = self.evaluate()
             save_model(self.run_dir / _MODEL, self.model, config, self.num_classes, results=results)
+            logger.info("Saved the model, with its results, to %s", self.run_dir / _MODEL)
         finally:
             self.writer.close()
         return results
@@ -295,10 +308,7 @@ class Trainer:
 
         waits = wait.seconds()
         values = {name: total / steps for name, total in sums.items()}
-        for part in ("backbone", "head"):
-            rates = [group["lr"] for group in self.optimizer.param_groups if group.get("part") == part]
-            if rates:
-                values[f"lr/{part}"] = max(rates)
+        values |= {f"lr/{part}": rate for part, rate in self._rates("lr").items()}
         values |= {"speed/images_per_second": images / seconds, "speed/data_wait": sum(waits) / seconds}
         left = round(seconds * (config.epochs - self.epoch - 1))
         logger.info(
@@ -424,6 +434,32 @@ class Trainer:
             images=self.images,
         )
 
+    def _log_settings(self) -> None:
+        """Logs what matters most, in short. The rest is in the config file."""
+        model, optim, train = self.config.model, self.config.optim, self.config.train
+        options = ", ".join(f"{name}={value}" for name, value in model.backbone.options.items())
+        backbone = f"{model.backbone.name} ({options})" if options else model.backbone.name
+        logger.info(
+            "Model: %s with head %s, %.1fM weights, input %dx%d, %s",
+            *(backbone, model.head.name, sum(p.numel() for p in self.model.parameters()) / 1e6),
+            *self.model.preprocess.size,
+            f"continuing after epoch {self.epoch}" if self.epoch else f"starting from {model.init}",
+        )
+        rates = ", ".join(f"{rate:g} for the {part}" for part, rate in self._rates("initial_lr").items())
+        logger.info(
+            "Optimiser: %s, learning rate %s; batches of %d; losses: %s",
+            *(optim.name, rates, train.batch_size, ", ".join(self.losses)),
+        )
+        logger.info("All settings are in %s", self.run_dir / _CONFIG)
+
+    def _rates(self, key: str) -> dict[str, float]:
+        """Returns the highest learning rate of the backbone and of the head."""
+        rates: dict[str, float] = {}
+        for group in self.optimizer.param_groups:
+            if part := group.get("part"):  # a subclass may make groups without it
+                rates[part] = max(rates.get(part, 0.0), group[key])
+        return rates
+
     def _loss_modules(self) -> dict[str, nn.Module]:
         return {name: loss for name, (loss, _) in self.losses.items()}
 
@@ -459,28 +495,33 @@ class Trainer:
 
 
 def train(
-    config: Config, run_dir: str | Path, *, device: torch.device | str | None = None
+    config: Config,
+    run_dir: str | Path,
+    *,
+    device: torch.device | str | None = None,
+    before_run: Callable[[], None] | None = None,
 ) -> dict[str, dict[str, float]]:
     """Runs the trainer that ``config.train.trainer`` names, in a new folder.
+
+    Args:
+        before_run: called once everything is built, so that only the first batch can still
+            show a mistake in the config, and before the trainer writes its first file. The
+            command line starts its log file here.
 
     Returns:
         Dataset name -> metric name -> value, as from :func:`pi_torchreid.evaluate`.
 
     Raises:
-        FileExistsError: if ``run_dir`` holds a ``last.pt`` or ``model.safetensors``. The
-            message suggests :func:`resume` or another folder.
+        FileExistsError: if ``run_dir`` holds a ``last.pt`` or ``model.safetensors``, or another
+            process is training in it. The message suggests :func:`resume` or another folder.
     """
-    state = Path(run_dir, _STATE)
-    if state.exists():
-        raise FileExistsError(
-            f"{run_dir} already holds a run. Continue it with resume({str(state)!r}), or use another folder"
-        )
-    if Path(run_dir, _MODEL).exists():
-        raise FileExistsError(f"{run_dir} already holds a {_MODEL}. Use another folder")
-    return TRAINERS.build(config.train.trainer, config, run_dir, state=None, device=device).run()
+    _refuse_existing_run(run_dir)
+    return _run(config, run_dir, None, device, before_run)
 
 
-def resume(path: str | Path, *, device: torch.device | str | None = None) -> dict[str, dict[str, float]]:
+def resume(
+    path: str | Path, *, device: torch.device | str | None = None, before_run: Callable[[], None] | None = None
+) -> dict[str, dict[str, float]]:
     """Continues the run whose ``last.pt`` is at ``path``, in the same folder.
 
     On the same machine and software, the result is that of a run that was never
@@ -489,9 +530,11 @@ def resume(path: str | Path, *, device: torch.device | str | None = None) -> dic
 
     Settings come from the ``config.yaml`` beside it. Edit that file to move the data, or to
     change ``data.workers``, ``train.compile`` or what is evaluated. Any other change is an
-    error, because the result would belong to neither config.
+    error, because the result would belong to neither config. ``before_run`` is as for
+    :func:`train`.
 
     Raises:
+        FileExistsError: if another process is still training in the folder.
         ValueError: if ``config.yaml`` changes a setting that training depends on, or the
             training images are not the same.
     """
@@ -504,7 +547,60 @@ def resume(path: str | Path, *, device: torch.device | str | None = None) -> dic
             raise ValueError(f"{file} is empty. Delete it to continue with the settings in {path.name}")
         config = load_config(file)
         _check_changes(state.config, config, file)
-    return TRAINERS.build(config.train.trainer, config, path.parent, state=state, device=device).run()
+    return _run(config, path.parent, state, device, before_run)
+
+
+def _run(
+    config: Config,
+    run_dir: str | Path,
+    state: TrainingState | None,
+    device: torch.device | str | None,
+    before_run: Callable[[], None] | None,
+) -> dict[str, dict[str, float]]:
+    trainer = TRAINERS.build(config.train.trainer, config, run_dir, state=state, device=device)
+    with _claimed(Path(run_dir)):
+        if state is None:
+            _refuse_existing_run(run_dir)  # another process may have trained here in the meantime
+        if before_run is not None:
+            before_run()
+        return trainer.run()
+
+
+def _refuse_existing_run(run_dir: str | Path) -> None:
+    state = Path(run_dir, _STATE)
+    if state.exists():
+        raise FileExistsError(
+            f"{run_dir} already holds a run. It can be resumed from {state}. For a new run, use another folder"
+        )
+    if Path(run_dir, _MODEL).exists():
+        raise FileExistsError(f"{run_dir} already holds a {_MODEL}. Use another folder")
+
+
+@contextmanager
+def _claimed(run_dir: Path) -> Iterator[None]:
+    """Keeps other processes from training in a folder, which would mix two runs.
+
+    The system lets go of the lock when the process ends, however it ends, so a killed run can
+    be started again at once. Windows, and file systems without locks, get no such protection.
+    """
+    run_dir.mkdir(parents=True, exist_ok=True)
+    if fcntl is None:
+        yield
+        return
+    path = run_dir / _LOCK
+    with open(path, "w") as file:
+        try:
+            fcntl.lockf(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (BlockingIOError, PermissionError) as error:
+            raise FileExistsError(
+                f"Another process is training in {run_dir}. Use another folder, which is --run-dir on the command line"
+            ) from error
+        except OSError:
+            logger.debug("%s cannot be locked", path, exc_info=True)
+        try:
+            yield
+        finally:
+            path.unlink(missing_ok=True)
 
 
 def _check_changes(old: Config, new: Config, file: Path) -> None:
@@ -529,15 +625,6 @@ def _flat(values: Mapping[str, Any], prefix: str = "") -> dict[str, Any]:
     return flat
 
 
-def _check_precision(precision: str, device: torch.device) -> None:
-    if precision == "fp16" and device.type != "cuda":
-        raise ValueError(f"train.precision=fp16 needs a GPU, but this run is on {device}. Use fp32 or bf16")
-    if precision == "bf16" and device.type == "cuda":
-        with torch.cuda.device(device):
-            if not torch.cuda.is_bf16_supported(including_emulation=False):
-                raise ValueError("This GPU does not support train.precision=bf16. Use fp16 or fp32")
-
-
 def _seed_everything(seed: int) -> None:
     random.seed(seed)
     np.random.seed(seed % 2**32)  # NumPy accepts no negative or larger seed
@@ -545,7 +632,7 @@ def _seed_everything(seed: int) -> None:
 
 
 @contextmanager
-def _repeatable_convolutions() -> Iterator[None]:
+def repeatable_convolutions() -> Iterator[None]:
     """Makes cuDNN choose the same, deterministic algorithms in every run.
 
     Otherwise fp32 training gives other weights each time. No loss of speed was measured.
