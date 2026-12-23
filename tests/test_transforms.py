@@ -1,456 +1,339 @@
-"""Tests for data transforms (torchvision v2 backend)."""
-
+import io
+import pickle
 import random
 
+import numpy as np
 from PIL import Image
 import pytest
+from scipy.ndimage import gaussian_filter
 import torch
-from yacs.config import CfgNode as CN  # noqa: N817
+from torchvision.transforms import v2
+from torchvision.transforms.v2 import functional as tvf
 
-from pi_torchreid.data.transforms import (
-    DeterministicBrightness,
-    DeterministicContrast,
-    DeterministicRotation,
+from pi_torchreid.config import ComponentConfig
+from pi_torchreid.registry import TRANSFORMS
+from pi_torchreid.transforms import (
+    GaussianNoise,
+    RandomCrop,
+    RandomErase,
     RandomPatch,
-    ResolutionDegradation,
+    TransformPipeline,
     build_transforms,
 )
 
+SIZE = (64, 32)
+BILINEAR = Image.Resampling.BILINEAR
 
-class TestRandomPatch:
-    """Test RandomPatch transform (custom augmentation)."""
-
-    def test_random_patch_basic(self):
-        """Test basic random patch functionality."""
-        transform = RandomPatch(prob_happen=1.0, min_sample_size=1)
-        img = Image.new("RGB", (128, 256))
-        for _ in range(transform.min_sample_size):
-            result = transform(img)
-            assert result.size == img.size
-
-    def test_random_patch_probability(self):
-        """Test probability parameter."""
-        transform = RandomPatch(prob_happen=0.0, min_sample_size=1)
-        img = Image.new("RGB", (128, 256))
-        for _ in range(transform.min_sample_size):
-            transform(img)
-        random.seed(42)
-        result = transform(img)
-        assert result.size == img.size
-
-
-class TestBuildTransforms:
-    """Test build_transforms function (torchvision v2 backend)."""
-
-    def test_build_transforms_returns_tuple_of_callables(self):
-        """Test that build_transforms returns (train, test) callables."""
-        transform_tr, transform_te = build_transforms(256, 128, transforms="RandomHorizontalFlip")
-        assert transform_tr is not None
-        assert transform_te is not None
-        assert callable(transform_tr)
-        assert callable(transform_te)
-
-    def test_build_transforms_string_input(self):
-        """Test with string input."""
-        transform_tr, transform_te = build_transforms(256, 128, transforms="RandomHorizontalFlip")
-        assert transform_tr is not None
-        assert transform_te is not None
-
-    def test_build_transforms_list_input(self):
-        """Test with list input."""
-        transform_tr, transform_te = build_transforms(
-            256, 128, transforms=["RandomHorizontalFlip", "random_erase", "ColorJitter"]
-        )
-        assert transform_tr is not None
-        assert transform_te is not None
-
-    def test_build_transforms_none(self):
-        """Test with None transforms (no augmentation)."""
-        transform_tr, transform_te = build_transforms(256, 128, transforms=None)
-        assert transform_tr is not None
-        assert transform_te is not None
-
-    def test_build_transforms_empty_list(self):
-        """Test with empty list (no stochastic augmentations)."""
-        transform_tr, transform_te = build_transforms(256, 128, transforms=[])
-        assert transform_tr is not None
-        assert transform_te is not None
-
-    def test_build_transforms_custom_norm(self):
-        """Test with custom normalization."""
-        transform_tr, transform_te = build_transforms(256, 128, norm_mean=[0.5, 0.5, 0.5], norm_std=[0.5, 0.5, 0.5])
-        assert transform_tr is not None
-        assert transform_te is not None
-
-    def test_build_transforms_all_transforms(self):
-        """Test with shortcut tokens and passthrough transforms."""
-        transform_tr, transform_te = build_transforms(
-            256,
-            128,
-            transforms=[
-                "RandomHorizontalFlip",
-                "random_crop",
-                "random_patch",
-                "ColorJitter",
-                "random_erase",
-            ],
-        )
-        assert transform_tr is not None
-        assert transform_te is not None
-
-    def test_build_transforms_invalid_type(self):
-        """Test error handling for invalid transform type."""
-        with pytest.raises(ValueError, match="transforms must be a list"):
-            build_transforms(256, 128, transforms=123)
-
-    def test_build_transforms_train_vs_test_different_objects(self):
-        """Test that train and test transforms are different objects."""
-        transform_tr, transform_te = build_transforms(256, 128, transforms=["RandomHorizontalFlip", "random_erase"])
-        assert transform_tr is not transform_te
-
-    def test_build_transforms_output_shape_and_dtype(self):
-        """Test that transforms produce tensors of expected shape and dtype."""
-        transform_tr, transform_te = build_transforms(256, 128, transforms="RandomHorizontalFlip")
-        img = Image.new("RGB", (100, 200))
-
-        result_te = transform_te(img)
-        assert hasattr(result_te, "shape")
-        assert result_te.shape == (3, 256, 128)
-        assert result_te.dtype == torch.float32
-
-        random.seed(42)
-        torch.manual_seed(42)
-        result_tr = transform_tr(img)
-        assert hasattr(result_tr, "shape")
-        assert result_tr.shape == (3, 256, 128)
-        assert result_tr.dtype == torch.float32
-
-
-def _make_test_cfg(**degradation_overrides: dict) -> CN:
-    """Build a minimal cfg with test degradations for testing."""
-    from scripts.default_config import get_default_config
-
-    cfg = get_default_config()
-    cfg.data.height = 256
-    cfg.data.width = 128
-    cfg.data.transforms = ["RandomHorizontalFlip"]
-    for name, params in degradation_overrides.items():
-        sub = getattr(cfg.aug.test, name)
-        for k, v in params.items():
-            setattr(sub, k, v)
-    return cfg
-
-
-class TestTestDegradations:
-    """Integration tests for evaluation-time degradation transforms."""
-
-    def _apply_test_transform(self, cfg: CN) -> torch.Tensor:
-        _, transform_te = build_transforms(256, 128, cfg=cfg)
-        img = Image.new("RGB", (200, 400), color=(128, 100, 80))
-        return transform_te(img)
-
-    def test_no_degradation_default(self):
-        """No degradations enabled produces standard output."""
-        cfg = _make_test_cfg()
-        result = self._apply_test_transform(cfg)
-        assert result.shape == (3, 256, 128)
-        assert result.dtype == torch.float32
-
-    def test_gaussian_noise(self):
-        """Gaussian noise changes pixel values."""
-        baseline_cfg = _make_test_cfg(gaussian_noise={"enabled": False})
-        baseline_result = self._apply_test_transform(baseline_cfg)
-
-        cfg = _make_test_cfg(gaussian_noise={"enabled": True, "std": 0.1})
-        result = self._apply_test_transform(cfg)
-
-        assert result.shape == baseline_result.shape
-        assert result.dtype == baseline_result.dtype
-        assert result.shape == (3, 256, 128)
-        assert result.dtype == torch.float32
-        diff = (result - baseline_result).abs()
-        assert torch.count_nonzero(diff).item() > 0
-        assert diff.mean().item() > 0
-
-    def test_gaussian_blur(self):
-        """Gaussian blur produces valid output."""
-        cfg = _make_test_cfg(gaussian_blur={"enabled": True, "sigma": 2.0})
-        result = self._apply_test_transform(cfg)
-        assert result.shape == (3, 256, 128)
-        assert result.dtype == torch.float32
-
-    def test_gaussian_blur_custom_kernel(self):
-        """Gaussian blur with explicit kernel size."""
-        cfg = _make_test_cfg(gaussian_blur={"enabled": True, "sigma": 1.0, "kernel_size": 5})
-        result = self._apply_test_transform(cfg)
-        assert result.shape == (3, 256, 128)
-
-    def test_grayscale(self):
-        """Grayscale produces 3-channel output."""
-        cfg = _make_test_cfg(grayscale={"enabled": True})
-        result = self._apply_test_transform(cfg)
-        assert result.shape == (3, 256, 128)
-        assert result.dtype == torch.float32
-
-    def test_rotation(self):
-        """Rotation produces valid output."""
-        cfg = _make_test_cfg(rotation={"enabled": True, "angle": 15.0})
-        result = self._apply_test_transform(cfg)
-        assert result.shape == (3, 256, 128)
-        assert result.dtype == torch.float32
-
-    def test_resolution(self):
-        """Resolution degradation produces valid output."""
-        cfg = _make_test_cfg(resolution={"enabled": True, "scale": 0.25})
-        result = self._apply_test_transform(cfg)
-        assert result.shape == (3, 256, 128)
-        assert result.dtype == torch.float32
-
-    def test_jpeg(self):
-        """JPEG compression produces valid output."""
-        cfg = _make_test_cfg(jpeg={"enabled": True, "quality": 10})
-        result = self._apply_test_transform(cfg)
-        assert result.shape == (3, 256, 128)
-        assert result.dtype == torch.float32
-
-    def test_brightness(self):
-        """Brightness adjustment produces valid output."""
-        cfg = _make_test_cfg(brightness={"enabled": True, "factor": 0.5})
-        result = self._apply_test_transform(cfg)
-        assert result.shape == (3, 256, 128)
-        assert result.dtype == torch.float32
-
-    def test_contrast(self):
-        """Contrast adjustment produces valid output."""
-        cfg = _make_test_cfg(contrast={"enabled": True, "factor": 0.3})
-        result = self._apply_test_transform(cfg)
-        assert result.shape == (3, 256, 128)
-        assert result.dtype == torch.float32
-
-    def test_multiple_degradations_combined(self):
-        """Multiple degradations can be combined."""
-        cfg = _make_test_cfg(
-            gaussian_blur={"enabled": True, "sigma": 1.5},
-            brightness={"enabled": True, "factor": 0.8},
-            jpeg={"enabled": True, "quality": 30},
-            grayscale={"enabled": True},
-        )
-        result = self._apply_test_transform(cfg)
-        assert result.shape == (3, 256, 128)
-        assert result.dtype == torch.float32
-
-    def test_determinism_rotation(self):
-        """Rotation is deterministic across calls."""
-        cfg = _make_test_cfg(rotation={"enabled": True, "angle": 10.0})
-        r1 = self._apply_test_transform(cfg)
-        r2 = self._apply_test_transform(cfg)
-        assert torch.equal(r1, r2)
-
-    def test_determinism_brightness(self):
-        """Brightness is deterministic across calls."""
-        cfg = _make_test_cfg(brightness={"enabled": True, "factor": 0.6})
-        r1 = self._apply_test_transform(cfg)
-        r2 = self._apply_test_transform(cfg)
-        assert torch.equal(r1, r2)
-
-    def test_determinism_contrast(self):
-        """Contrast is deterministic across calls."""
-        cfg = _make_test_cfg(contrast={"enabled": True, "factor": 0.4})
-        r1 = self._apply_test_transform(cfg)
-        r2 = self._apply_test_transform(cfg)
-        assert torch.equal(r1, r2)
-
-    def test_determinism_resolution(self):
-        """Resolution degradation is deterministic."""
-        cfg = _make_test_cfg(resolution={"enabled": True, "scale": 0.5})
-        r1 = self._apply_test_transform(cfg)
-        r2 = self._apply_test_transform(cfg)
-        assert torch.equal(r1, r2)
-
-
-class TestV2Passthrough:
-    """Tests for v2 passthrough transforms (PascalCase class names)."""
-
-    def test_passthrough_random_grayscale(self):
-        """v2 passthrough: RandomGrayscale produces valid tensor."""
-        transform_tr, _ = build_transforms(256, 128, transforms=["RandomGrayscale"])
-        img = Image.new("RGB", (100, 200))
-        result = transform_tr(img)
-        assert result.shape == (3, 256, 128)
-        assert result.dtype == torch.float32
-
-    def test_passthrough_gaussian_blur(self):
-        """v2 passthrough: GaussianBlur produces valid tensor."""
-        cfg = _make_test_cfg()
-        cfg.data.transforms = ["GaussianBlur"]
-        cfg.aug.train.set_new_allowed(True)
-        cfg.aug.train.GaussianBlur = CN({"kernel_size": 5, "sigma": 1.0})
-        transform_tr, _ = build_transforms(256, 128, cfg=cfg)
-        img = Image.new("RGB", (100, 200))
-        result = transform_tr(img)
-        assert result.shape == (3, 256, 128)
-        assert result.dtype == torch.float32
-
-    def test_passthrough_with_kwargs_from_config(self):
-        """v2 passthrough reads kwargs from cfg.aug.train.<Name>."""
-        cfg = _make_test_cfg()
-        cfg.data.transforms = ["RandomGrayscale"]
-        cfg.aug.train.set_new_allowed(True)
-        cfg.aug.train.RandomGrayscale = CN({"p": 1.0})
-        transform_tr, _ = build_transforms(256, 128, cfg=cfg)
-        img = Image.new("RGB", (100, 200), color=(128, 100, 80))
-        result = transform_tr(img)
-        assert result.shape == (3, 256, 128)
-        # With p=1.0, all channels should be identical (grayscale).
-        # Denormalize first since ImageNet norm uses different per-channel mean/std.
-        mean = torch.tensor([0.485, 0.456, 0.406]).view(3, 1, 1)
-        std = torch.tensor([0.229, 0.224, 0.225]).view(3, 1, 1)
-        denorm = result * std + mean
-        assert torch.allclose(denorm[0], denorm[1], atol=1e-4)
-        assert torch.allclose(denorm[1], denorm[2], atol=1e-4)
-
-    def test_passthrough_auto_inject_size(self):
-        """v2 passthrough auto-injects size for transforms that require it."""
-        cfg = _make_test_cfg()
-        cfg.data.transforms = ["RandomResizedCrop"]
-        cfg.aug.train.set_new_allowed(True)
-        cfg.aug.train.RandomResizedCrop = CN({"scale": [0.9, 1.0], "ratio": [0.9, 1.1]})
-        transform_tr, _ = build_transforms(256, 128, cfg=cfg)
-        img = Image.new("RGB", (100, 200))
-        result = transform_tr(img)
-        assert result.shape == (3, 256, 128)
-        assert result.dtype == torch.float32
-
-    def test_passthrough_multiple_transforms(self):
-        """Multiple v2 passthrough transforms work together."""
-        cfg = _make_test_cfg()
-        cfg.data.transforms = ["RandomHorizontalFlip", "RandomGrayscale", "RandomEqualize"]
-        cfg.aug.train.set_new_allowed(True)
-        cfg.aug.train.RandomGrayscale = CN({"p": 0.1})
-        transform_tr, _ = build_transforms(256, 128, cfg=cfg)
-        img = Image.new("RGB", (100, 200))
-        result = transform_tr(img)
-        assert result.shape == (3, 256, 128)
-
-
-class TestTransformValidation:
-    """Tests for transform name validation."""
-
-    def test_legacy_aliases_are_accepted_for_direct_transforms(self):
-        """Legacy aliases should map to canonical transform names."""
-        from torchvision.transforms import v2
-
-        transform_tr, _ = build_transforms(256, 128, transforms=["random_flip", "color_jitter"])
-
-        assert any(isinstance(t, v2.RandomHorizontalFlip) for t in transform_tr.transforms)
-        assert any(isinstance(t, v2.ColorJitter) for t in transform_tr.transforms)
-
-    def test_legacy_aliases_are_accepted_from_cfg(self):
-        """Legacy aliases in cfg.data.transforms should still build successfully."""
-        from torchvision.transforms import v2
-
-        cfg = _make_test_cfg()
-        cfg.data.transforms = ["random_flip", "color_jitter"]
-
-        transform_tr, _ = build_transforms(256, 128, cfg=cfg)
-
-        assert any(isinstance(t, v2.RandomHorizontalFlip) for t in transform_tr.transforms)
-        assert any(isinstance(t, v2.ColorJitter) for t in transform_tr.transforms)
-
-    def test_unknown_token_raises_error(self):
-        """Unknown transform name raises ValueError."""
-        with pytest.raises(ValueError, match="Unknown transform.*'bogus_transform'"):
-            build_transforms(256, 128, transforms=["bogus_transform"])
-
-    def test_invalid_v2_class_raises_error(self):
-        """Invalid PascalCase name that's not in v2 raises ValueError."""
-        with pytest.raises(ValueError, match="Unknown transform.*'NotARealTransform'"):
-            build_transforms(256, 128, transforms=["NotARealTransform"])
-
-    def test_error_message_includes_shortcut_tokens(self):
-        """Error message lists available shortcut tokens."""
-        with pytest.raises(ValueError, match="Shortcut tokens:.*random_crop"):
-            build_transforms(256, 128, transforms=["bad_name"])
-
-    def test_error_message_includes_v2_hint(self):
-        """Error message hints at using v2 class names."""
-        with pytest.raises(ValueError, match="torchvision.transforms.v2 class name"):
-            build_transforms(256, 128, transforms=["bad_name"])
-
-    def test_valid_shortcut_and_passthrough_mixed(self):
-        """Mix of shortcut tokens and v2 passthrough names is valid."""
-        cfg = _make_test_cfg()
-        cfg.data.transforms = ["RandomHorizontalFlip", "ColorJitter", "random_erase", "RandomGrayscale"]
-        cfg.aug.train.set_new_allowed(True)
-        transform_tr, _ = build_transforms(256, 128, cfg=cfg)
-        img = Image.new("RGB", (100, 200))
-        result = transform_tr(img)
-        assert result.shape == (3, 256, 128)
-
-    def test_random_crop_invalid_scale_raises_error(self):
-        """random_crop scale_factor must be > 1.0 before RandomResizedCrop is built."""
-        cfg = _make_test_cfg()
-        cfg.data.transforms = ["random_crop"]
-        cfg.aug.train.random_crop.enabled = True
-        cfg.aug.train.random_crop.scale_factor = 1.0
-
-        with pytest.raises(ValueError, match="scale_factor"):
-            build_transforms(256, 128, transforms=["random_crop"], cfg=cfg)
-
-
-class TestCustomDegradationTransforms:
-    """Unit tests for custom degradation transform classes."""
-
-    def test_resolution_degradation_shape(self):
-        img = torch.randint(0, 255, (3, 256, 128), dtype=torch.uint8)
-        t = ResolutionDegradation(scale=0.5, target_size=(256, 128))
-        result = t(img)
-        assert result.shape == (3, 256, 128)
-        assert result.dtype == torch.uint8
-
-    def test_resolution_degradation_invalid_scale(self):
-        with pytest.raises(ValueError, match="scale must be in"):
-            ResolutionDegradation(scale=1.5, target_size=(256, 128))
-
-    def test_resolution_degradation_very_small_scale(self):
-        img = torch.randint(0, 255, (3, 256, 128), dtype=torch.uint8)
-        t = ResolutionDegradation(scale=0.05, target_size=(256, 128))
-        result = t(img)
-        assert result.shape == (3, 256, 128)
-
-    def test_deterministic_rotation(self):
-        img = torch.randint(0, 255, (3, 64, 32), dtype=torch.uint8)
-        t = DeterministicRotation(angle=45.0)
-        r1 = t(img)
-        r2 = t(img)
-        assert r1.shape == img.shape
-        assert torch.equal(r1, r2)
-
-    def test_deterministic_brightness(self):
-        img = torch.rand(3, 64, 32, dtype=torch.float32)
-        t = DeterministicBrightness(factor=0.5)
-        r1 = t(img)
-        r2 = t(img)
-        assert r1.shape == img.shape
-        assert torch.equal(r1, r2)
-
-    def test_deterministic_brightness_darkens(self):
-        img = torch.ones(3, 64, 32, dtype=torch.float32) * 0.8
-        t = DeterministicBrightness(factor=0.5)
-        result = t(img)
-        assert result.max() < img.max()
-
-    def test_deterministic_contrast(self):
-        img = torch.rand(3, 64, 32, dtype=torch.float32)
-        t = DeterministicContrast(factor=0.5)
-        r1 = t(img)
-        r2 = t(img)
-        assert r1.shape == img.shape
-        assert torch.equal(r1, r2)
-
-    def test_deterministic_contrast_reduces(self):
-        img = torch.rand(3, 64, 32, dtype=torch.float32)
-        t = DeterministicContrast(factor=0.5)
-        result = t(img)
-        # Reduced contrast means values closer to the mean
-        assert result.std() < img.std()
+
+def build(name, **options):
+    return build_transforms([ComponentConfig(name=name, **options)], SIZE)
+
+
+@pytest.fixture
+def image():
+    """Smooth enough for its edges to survive, with noise so that every place is different."""
+    y, x = np.mgrid[: SIZE[0], : SIZE[1]]
+    pixels = np.stack([3 * y, 5 * x, 2 * (x + y)], -1) + np.random.default_rng(0).integers(0, 40, (*SIZE, 3))
+    return torch.from_numpy(pixels.astype(np.uint8)).permute(2, 0, 1).contiguous()
+
+
+# --- the pipeline ----------------------------------------------------------------------
+
+
+def draw_from_all_generators(image):
+    """Uses each of the three generators that a transform may use."""
+    image = image.clone()
+    image[0] = torch.randint(0, 256, image.shape[1:])
+    image[1] = torch.from_numpy(np.random.randint(0, 256, image.shape[1:]))
+    image[2] = random.randint(0, 255)
+    return image
+
+
+def global_states():
+    return torch.get_rng_state().tolist(), str(np.random.get_state()), random.getstate()
+
+
+def test_result_depends_only_on_the_seed(image):
+    pipeline = TransformPipeline([draw_from_all_generators], SIZE)
+    first = pipeline(image, (1, 0, 5))
+    torch.rand(1), np.random.rand(), random.random()
+    assert torch.equal(pipeline(image, (1, 0, 5)), first)
+    # Neighbouring images, epochs and runs, and the same digits grouped in another way.
+    for seed in [(1, 0, 6), (1, 1, 5), (2, 0, 5), (10, 5), (1, 0, 5, 0), (-1, 0, 5)]:
+        other = pipeline(image, seed)
+        assert all((a != b).any() for a, b in zip(other, first, strict=True)), seed
+
+
+def test_global_random_states_are_left_alone(image):
+    before = global_states()
+    TransformPipeline([draw_from_all_generators], SIZE)(image, (1, 0, 0))
+    assert global_states() == before
+
+    def fail(image):
+        draw_from_all_generators(image)
+        raise KeyError("broken")
+
+    with pytest.raises(KeyError):
+        TransformPipeline([fail], SIZE)(image, (1, 0, 0))
+    assert global_states() == before
+
+
+def test_cuda_generators_are_left_alone(image):
+    if not torch.cuda.is_available():
+        pytest.skip("needs a GPU")
+    before = torch.cuda.get_rng_state()
+    TransformPipeline([draw_from_all_generators], SIZE)(image, (1, 0, 0))
+    assert torch.equal(torch.cuda.get_rng_state(), before)
+
+
+def test_transforms_run_in_the_order_of_the_config(image):
+    configs = [ComponentConfig(name="RandomHorizontalFlip", p=1), ComponentConfig(name="rotation", angle=90)]
+    square = image[:, :32]
+    flipped_first = build_transforms(configs, (32, 32))(square, (0,))
+    flipped_last = build_transforms(configs[::-1], (32, 32))(square, (0,))
+    assert torch.equal(flipped_first, tvf.rotate(square.flip(-1), 90))
+    assert torch.equal(flipped_last, tvf.rotate(square, 90).flip(-1))
+    assert not torch.equal(flipped_first, flipped_last)
+
+
+def test_no_transforms_return_the_image(image):
+    assert torch.equal(build_transforms([], SIZE)(image, (0,)), image)
+
+
+@pytest.mark.parametrize(
+    ("name", "options", "gave"),
+    [
+        ("Grayscale", {}, r"uint8 \[1, 64, 32\]"),
+        ("Resize", {"size": [8, 8]}, r"uint8 \[3, 8, 8\]"),
+        ("ConvertImageDtype", {}, r"float32"),
+        ("FiveCrop", {}, "tuple"),
+    ],
+)
+def test_wrong_results_name_the_transforms(name, options, gave):
+    with pytest.raises(ValueError, match=rf"RandomErase, {name} gave .*{gave}"):
+        build_transforms([ComponentConfig(name="random_erase"), ComponentConfig(name=name, **options)], SIZE)
+
+
+def test_transforms_are_tried_out_without_leaving_a_trace():
+    seen = []
+
+    def factory():
+        images = []
+        seen.append(images)
+        return lambda image: images.append(image) or image
+
+    state = torch.get_rng_state()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(TRANSFORMS._factories, "keeps", factory)
+        build_transforms([ComponentConfig(name="keeps")], SIZE)
+    assert [len(images) for images in seen] == [1, 0]  # the second is the one returned
+    assert torch.equal(torch.get_rng_state(), state)
+
+
+# --- choosing transforms by name -------------------------------------------------------
+
+LIBRARY = [
+    ("random_crop", {}),
+    ("random_erase", {"p": 1}),
+    ("random_patch", {"p": 1, "min_pool_size": 1}),
+    ("resolution", {}),
+    ("jpeg", {}),
+    ("grayscale", {}),
+    ("rotation", {}),
+    ("gaussian_blur", {}),
+    ("gaussian_noise", {}),
+    ("brightness", {}),
+    ("contrast", {}),
+]
+
+
+@pytest.mark.parametrize(("name", "options"), LIBRARY)
+def test_library_transforms_change_the_image_but_not_their_input(image, name, options):
+    pipeline = pickle.loads(pickle.dumps(build(name, **options)))  # as workers get it where they do not fork
+    before = image.clone()
+    results = [pipeline(image, (0, i)) for i in range(5)]
+    assert torch.equal(image, before)
+    assert not all(torch.equal(result, image) for result in results)
+
+
+def test_random_probabilities(image):
+    for name in ("random_erase", "random_patch"):
+        pipeline = build(name, p=0.25, **({"min_pool_size": 1} if name == "random_patch" else {}))
+        changed = np.mean([not torch.equal(pipeline(image, (0, i)), image) for i in range(1000)])
+        assert 0.2 < changed < 0.3
+        assert torch.equal(build(name, p=0)(image, (0,)), image)
+
+
+def test_torchvision_classes_work_by_name(image):
+    assert torch.equal(build("RandomHorizontalFlip", p=1)(image, (0,)), image.flip(-1))
+    for name in ("RandAugment", "ColorJitter", "RandomGrayscale"):
+        options = {"ColorJitter": {"brightness": 0.5}, "RandomGrayscale": {"p": 1}}.get(name, {})
+        assert not torch.equal(build(name, **options)(image, (0,)), image)
+
+
+def test_torchvision_classes_get_the_input_size(image):
+    assert build("RandomResizedCrop")(image, (0,)).shape == image.shape
+    assert build("RandomCrop", padding=4)(image, (0,)).shape == image.shape
+    with pytest.raises(ValueError, match="RandomCrop gave"):  # a size in the config wins
+        build("RandomCrop", size=[8, 8])(image, (0,))
+
+
+def test_interpolation_can_be_text(image):
+    smooth = build("RandomRotation", degrees=[10, 10], interpolation="bilinear")(image, (0,))
+    assert torch.equal(smooth, tvf.rotate(image, 10, tvf.InterpolationMode.BILINEAR, fill=0))
+    with pytest.raises(ValueError, match="fancy"):
+        build("RandomRotation", degrees=10, interpolation="fancy")
+
+
+@pytest.mark.parametrize("name", ["random_flip", "InterpolationMode", "functional", "torch"])
+def test_unknown_names_list_the_choices(name):
+    with pytest.raises(ValueError, match=f"'{name}'.*random_crop, random_erase.*torchvision"):
+        build(name)
+
+
+@pytest.mark.parametrize("name", ["random_erase", "grayscale", "RandomHorizontalFlip"])
+def test_unknown_options_are_errors(name):
+    with pytest.raises(TypeError, match=f"transform '{name}'.*probability"):
+        build(name, probability=1)
+
+
+@pytest.mark.parametrize(
+    ("name", "options"),
+    [
+        ("random_crop", {"scale": 1}),
+        ("random_erase", {"p": 1.5}),
+        ("random_erase", {"scale": [0.4, 0.02]}),
+        ("random_erase", {"scale": [0.1, 1.2]}),
+        ("random_erase", {"ratio": [0, 1]}),
+        ("random_erase", {"colour": [124, 116, 104]}),
+        ("random_erase", {"colour": [0.5]}),
+        ("random_patch", {"p": -1}),
+        ("random_patch", {"p_flip": 2}),
+        ("random_patch", {"pool_size": 50}),  # less than it needs to start
+        ("random_patch", {"area": [0.5, 0.1]}),
+        ("random_patch", {"min_ratio": 3}),
+        ("resolution", {"scale": 1}),
+        ("jpeg", {"quality": 0}),
+        ("gaussian_blur", {"sigma": 0}),
+        ("gaussian_noise", {"std": -0.1}),
+        ("brightness", {"factor": -1}),
+        ("contrast", {"factor": -1}),
+    ],
+)
+def test_wrong_options_are_errors(name, options):
+    with pytest.raises(ValueError):
+        build(name, **options)
+
+
+# --- what each one does ----------------------------------------------------------------
+
+
+def test_random_crop_takes_every_part_equally_often():
+    image = torch.randint(0, 256, (3, 16, 8), dtype=torch.uint8)
+    enlarged = tvf.resize(image, [24, 12])
+    parts = {enlarged[:, y : y + 16, x : x + 8].numpy().tobytes(): (y, x) for y in range(9) for x in range(5)}
+    pipeline = TransformPipeline([RandomCrop(1.5)], (16, 8))
+    seen = [parts[pipeline(image, (0, i)).numpy().tobytes()] for i in range(4500)]
+    counts = [seen.count(part) for part in parts.values()]
+    assert min(counts) > 60 and max(counts) < 150  # 100 on average
+
+
+def test_random_erase_covers_one_rectangle_within_its_limits():
+    image = torch.full((3, *SIZE), 255, dtype=torch.uint8)
+    pipeline = TransformPipeline([RandomErase(p=1, scale=(0.1, 0.3), ratio=(0.5, 2), colour=(0, 0.5, 1))], SIZE)
+    for i in range(200):
+        erased = pipeline(image, (0, i))
+        rows, columns = torch.where(erased[0] != 255)
+        height, width = rows.max() - rows.min() + 1, columns.max() - columns.min() + 1
+        assert len(rows) == height * width
+        assert erased[:, rows[0], columns[0]].tolist() == [0, 128, 255]
+        assert 0.08 < height * width / (SIZE[0] * SIZE[1]) < 0.32
+        assert 0.45 < height / width < 2.2
+
+
+def test_random_patch_pastes_from_earlier_images():
+    pipeline = TransformPipeline([RandomPatch(p=1, min_pool_size=10, p_rotate=0)], SIZE)
+    results = [pipeline(torch.full((3, *SIZE), i, dtype=torch.uint8), (0, i)) for i in range(100)]
+    assert all((result == i).all() for i, result in enumerate(results[:9]))
+    assert all((result <= i).all() for i, result in enumerate(results))
+    assert sum((result < i).any().item() for i, result in enumerate(results)) > 70
+
+
+def test_noise_has_the_given_strength():
+    grey = torch.full((3, 200, 200), 128, dtype=torch.uint8)
+    noise = TransformPipeline([GaussianNoise(0.1)], (200, 200))(grey, (0,)).float() - 128
+    assert abs(noise.mean()) < 0.5
+    assert 25 < noise.std() < 26  # a tenth of 255
+    white = TransformPipeline([GaussianNoise(0.1)], (200, 200))(grey.fill_(255), (0,))
+    assert white.min() > 100  # values are limited, and do not start again from 0
+
+
+def test_random_erase_by_default(image):
+    """What the paper and torchreid use, in the average colour of ImageNet."""
+    published = v2.RandomErasing(0.5, scale=(0.02, 0.4), ratio=(0.3, 3.3), value=[124, 116, 104])
+    for seed in range(50):
+        torch.manual_seed(seed)
+        expected = published(image)
+        torch.manual_seed(seed)
+        assert torch.equal(RandomErase()(image), expected)
+
+
+def test_random_patch_shapes_and_changes():
+    """Every image is black after 100 that get brighter from left to right."""
+    ramp = torch.arange(100, 100 + 4 * SIZE[1], 4, dtype=torch.uint8).expand(3, *SIZE)
+    shapes, flipped, turned = [], [], []
+    for seed in range(300):
+        random.seed(seed)
+        patch = RandomPatch(p=1)
+        for _ in range(100):
+            patch(ramp)
+        pasted = patch(torch.zeros_like(ramp))[0]
+        rows, columns = torch.where(pasted > 0)
+        if not len(rows):  # the piece was from the black image itself
+            continue
+        box = pasted[rows.min() : rows.max() + 1, columns.min() : columns.max() + 1]
+        turned.append(bool((box == 0).any() or (box != box[:1]).any()))
+        if not turned[-1]:
+            shapes.append(box.shape)
+            flipped.append(bool(box[0, 0] > box[0, -1]))
+    areas = [height * width / (SIZE[0] * SIZE[1]) for height, width in shapes]
+    assert 0.005 < min(areas) < 0.05 and 0.4 < max(areas) < 0.52
+    ratios = [height / width for height, width in shapes if min(height, width) > 4]
+    assert min(ratios) < 0.5 and max(ratios) > 5
+    assert 0.35 < np.mean(flipped) < 0.6
+    assert 0.3 < np.mean(turned) < 0.6  # half of them, by up to 10 degrees, of which small ones do not show
+
+
+def as_pil(change):
+    return lambda image: tvf.pil_to_tensor(change(tvf.to_pil_image(image)))
+
+
+def as_floats(change):
+    return lambda image: torch.as_tensor(change(image.double())).clamp(0, 255)
+
+
+def compressed(image):
+    file = io.BytesIO()
+    image.save(file, "JPEG", quality=50)
+    return Image.open(file).convert("RGB")
+
+
+def grey(image):
+    return torch.einsum("chw,c->hw", image, torch.tensor([0.299, 0.587, 0.114]).double())
+
+
+@pytest.mark.parametrize(
+    ("name", "expected", "tolerance"),
+    [
+        ("jpeg", as_pil(compressed), 2),  # PIL and torchvision may contain different versions of libjpeg
+        ("resolution", as_pil(lambda image: image.resize((16, 32), BILINEAR).resize((32, 64), BILINEAR)), 2),
+        ("grayscale", as_floats(lambda image: grey(image).expand(3, -1, -1)), 1.1),
+        ("rotation", as_pil(lambda image: image.rotate(10)), 0),
+        ("gaussian_blur", as_floats(lambda image: gaussian_filter(image, (0, 2, 2), mode="mirror", truncate=3)), 1),
+        ("brightness", as_floats(lambda image: 0.7 * image), 1),
+        ("contrast", as_floats(lambda image: 0.5 * image + 0.5 * grey(image).mean()), 1),
+    ],
+)
+def test_degradations_by_default(image, name, expected, tolerance):
+    difference = np.abs(np.asarray(expected(image), dtype=float) - build(name)(image, (0,)).numpy())
+    assert difference.max() <= tolerance

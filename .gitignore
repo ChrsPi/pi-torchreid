@@ -4,9 +4,6 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# C extensions
-*.so
-
 # Distribution / packaging
 .Python
 build/
@@ -126,10 +123,6 @@ dmypy.json
 # Pyre type checker
 .pyre/
 
-# Cython eval code
-*.c
-*.html
-
 # OS X
 .DS_Store
 .Spotlight-V100
@@ -140,6 +133,12 @@ dmypy.json
 reid-data/
 log/
 runs/
+# What the commands in docs/ write into a clone
+toy-data/
+/crops/
+/features.npz
+*.safetensors
+*.onnx
 saved-models/
 model-zoo/
 debug*

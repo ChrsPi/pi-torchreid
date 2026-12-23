@@ -58,12 +58,12 @@ class Backbone(nn.Module):
     """
 
     preprocess: Preprocess
-    source: str | None = None  # e.g. "timm/vit_pe_core_small_patch16_384.fb"
-    licence: str | None = None  # SPDX identifier in lower case, e.g. "apache-2.0"
-    # The model is faster on a GPU with weights in PyTorch's channels_last memory format. True
-    # only where it was measured: other backbones gain nothing, or are slower.
+    source: str | None = None  #: e.g. "timm/vit_pe_core_small_patch16_384.fb"
+    licence: str | None = None  #: SPDX identifier in lower case, e.g. "apache-2.0"
+    #: The model is faster on a GPU with weights in PyTorch's channels_last memory format. True
+    #: only where it was measured: other backbones gain nothing, or are slower.
     channels_last: bool = False
-    # The backbone's learning rate as a share of optim.lr, unless optim.backbone_lr is set.
+    #: The backbone's learning rate as a share of optim.lr, unless optim.backbone_lr is set.
     relative_lr: float = 1.0
 
     def forward(self, images: Tensor) -> BackboneOutput:

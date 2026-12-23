@@ -26,7 +26,7 @@ class Triplet(nn.Module):
     Args:
         margin: at least 0, or ``None`` for the soft margin of the paper, which has nothing to
             tune: ``log(1 + exp(furthest positive - nearest negative))``.
-        streams: weights, see :func:`~pi_torchreid.losses.streams.over_streams`.
+        streams: weights, see :func:`~pi_torchreid.losses.over_streams`.
 
     Distances are calculated in float32, also under autocast, where squared lengths would
     overflow or lose precision. The gradient is finite where two features are equal.

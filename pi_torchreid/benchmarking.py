@@ -35,6 +35,8 @@ def benchmark(config: Config, *, device: torch.device | str | None = None) -> di
     ``train.compile``, ``train.precision``, ``train.batch_size`` and ``train.trainer``.
 
     Returns:
+        The figures and what they belong to, by name.
+
         - ``device``, ``precision``, ``batch_size`` and ``input_size``: what was measured.
         - ``parameters``: weights of the model, with classifiers for 751 individuals.
         - ``embedding_size``: numbers per image.

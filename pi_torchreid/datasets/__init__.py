@@ -15,7 +15,7 @@ until a dataset is built. All of them:
   not written to disk.
 """
 
-from pi_torchreid.datasets import (  # noqa: F401
+from pi_torchreid.datasets import (
     cuhk01,
     cuhk02,
     cuhk03,

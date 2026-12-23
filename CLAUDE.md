@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Torchreid is a PyTorch library for deep learning person re-identification (re-ID). Person re-ID is the task of identifying people across multiple non-overlapping camera views. The library is based on the ICCV'19 paper "Omni-Scale Feature Learning for Person Re-Identification."
+Pi-Torchreid is a public, general PyTorch library for object re-identification (re-ID): finding images of the same person, vehicle or other object among many. It is the successor of [Torchreid](https://github.com/KaiyangZhou/deep-person-reid) and developed independently of it. Speed of training and inference matters as much as accuracy.
 
-**Note: This library is no longer actively maintained.**
+The documentation is in `docs/`, starting at `docs/index.md`. The design and the remaining steps are in `docs/design/core-api.md`.
 
 ## Modernization Guidelines
 
@@ -18,188 +18,60 @@ This codebase is undergoing modernization. When making changes:
 
 ## Common Commands
 
-### Installation
-
-**Using uv (Recommended):**
 ```bash
-# Install uv (if not already installed)
-curl -LsSf https://astral.sh/uv/install.sh | sh
+uv sync --python 3.12 --extra dev                       # add --extra export --extra cuhk03 to run those tests too
 
-# Install dependencies and create virtual environment
-uv sync
-
-# Install extras (e.g. for testing)
-uv sync --extra dev
-
-# Verify installation
-uv run python -c "import pi_torchreid; print(pi_torchreid.__version__)"
-```
-
-### Docker
-```bash
-make build-image  # Build Docker image
-make run          # Run container with GPU support
-```
-
-### Linting
-```bash
-# Check for linting issues
-uv run ruff check .
-
-# Auto-fix linting issues (where possible)
-uv run ruff check . --fix
-
-# Format code
+uv run ruff check .                                     # add --fix to repair
 uv run ruff format .
-```
 
-### Training
-```bash
-# Train OSNet on Market1501
-uv run python scripts/main.py \
-  --config-file configs/im_osnet_x1_0_softmax_256x128_amsgrad_cosine.yaml \
-  --transforms RandomHorizontalFlip random_erase \
-  --root $PATH_TO_DATA
-
-# Cross-domain: train on MSMT17, test on Market1501
-uv run python scripts/main.py \
-  --config-file configs/im_osnet_x1_0_softmax_256x128_amsgrad.yaml \
-  -s msmt17 -t market1501 \
-  --transforms RandomHorizontalFlip ColorJitter \
-  --root $PATH_TO_DATA
-```
-
-### Evaluation
-```bash
-uv run python scripts/main.py \
-  --config-file configs/im_osnet_x1_0_softmax_256x128_amsgrad_cosine.yaml \
-  --root $PATH_TO_DATA \
-  model.load_weights log/osnet_x1_0_market1501_softmax_cosinelr/model.pth.tar-250 \
-  test.evaluate True
-```
-
-### Testing
-
-**Run the test suite:**
-```bash
-# Run all tests
-uv run pytest
-
-# Run with coverage report
-uv run pytest --cov=pi_torchreid --cov-report=html
-
-# Run specific test file
-uv run pytest tests/test_models.py
-
-# Run with verbose output
-uv run pytest -v
-
-# Run only fast tests (exclude slow benchmarks)
+uv run pytest                                           # everything
+uv run pytest tests/test_heads.py -k pcb                # one file or test
 uv run pytest -m "not slow"
+
+uv sync --extra dev --extra docs
+uv run sphinx-build -W --keep-going docs docs/_build/html
+
+uv run pi-torchreid list backbones                      # or heads, losses, datasets, transforms, trainers, recipes
+uv run pi-torchreid train --config market1501_pe_core_s16 data.root=reid-data
+uv run pi-torchreid train --resume runs/market1501_pe_core_s16/last.pt
+uv run pi-torchreid eval --weights model.safetensors "data.test=[market1501]"
+uv run pi-torchreid extract --weights model.safetensors --images crops --out features.npz
+uv run pi-torchreid export --weights model.safetensors --out model.onnx
+uv run pi-torchreid convert old.pth.tar --arch osnet_x1_0 --out model.safetensors
+uv run pi-torchreid benchmark --config market1501_pe_core_s16
+
+make build-image                                        # Docker
+make run
 ```
 
-**Test suite structure:**
-- `tests/test_models.py` - Model building and forward pass tests for every model
-- `tests/test_losses.py` - Loss function tests (CrossEntropyLoss, TripletLoss)
-- `tests/test_metrics.py` - Evaluation metrics tests (evaluate_rank, accuracy, distance)
-- `tests/test_transforms.py` - Data augmentation transform tests
-- `tests/test_optim.py` - Optimizer and scheduler tests
-- `tests/test_utils.py` - Utility function tests (rerank, model complexity, etc.)
-- `tests/test_data.py` - Data loading and dataset tests
-- `tests/test_engine.py` - Engine, checkpoint and mixed precision tests
-- `tests/test_training_e2e.py` - Real train, evaluate, save and resume runs on a tiny generated dataset (slowest file)
-- `tests/test_feature_extractor.py` - Inference API tests
-- `tests/test_torchvision_v2_backend.py` - Augmentation backend tests
-- `tests/test_cython_rank.py` - Cython ranking speed and correctness tests
-- `tests/integration/` - Integration tests (Cython equivalence)
+Run `uv lock` after changing dependencies in `pyproject.toml`. The code must run on Python 3.10 and with PyTorch 2.6; only the ONNX export needs PyTorch 2.8.
 
-**Testing Cython Build (legacy):**
-```bash
-uv run python pi_torchreid/metrics/rank_cylib/test_cython.py
-# Note: This test has been moved to tests/test_cython_rank.py
-```
-
-### Multi-Split Results Aggregation
-```bash
-uv run python tools/parse_test_res.py log/eval_viper
-```
-
-### CI/CD
-
-The repository uses GitHub Actions for automated testing and linting (see `.github/workflows/ci.yml`). All code changes are automatically validated on push/PR. The repository also uses Greptile for AI-assisted code reviews - PRs are automatically reviewed, or trigger manually with `@greptileai`.
+GitHub Actions runs the linter, the tests, a check of the installed wheel (`ci.yml`) and a strict build of the documentation (`docs.yml`) for every pull request. Greptile reviews pull requests; `@greptileai` in a comment asks for a review.
 
 ## Architecture
 
-### Core Package Structure (`pi_torchreid/`)
+A `ReIDModel` is any backbone with any head. `model.embed(images)` gives the embeddings that are compared.
 
-- **`data/`** - Data loading and augmentation
-  - `datamanager.py`: `ImageDataManager` class
-  - `sampler.py`: Custom samplers (`RandomIdentitySampler`, `RandomDomainSampler`, `RandomDatasetSampler`)
-  - `data/transforms/__init__.py`: Augmentations (`RandomHorizontalFlip`, `random_erase`, `ColorJitter`, etc.)
-  - `datasets/image/`: Image re-ID datasets (market1501, cuhk03, msmt17, etc.)
-
-- **`models/`** - Re-ID models. Existing torchreid weights for all of them must keep loading.
-  - `osnet.py`, `osnet_ain.py`: OSNet, OSNet-IBN and OSNet-AIN variants
-  - `resnet.py`, `resnet_ibn_a.py`, `resnet_ibn_b.py`: ResNet-50 baselines
-  - `pcb.py`: PCB with 4 or 6 parts
-
-- **`engine/`** - Training/evaluation logic
-  - `engine.py`: Base `Engine` class with checkpoint saving, TensorBoard logging
-  - `image/softmax.py`, `image/triplet.py`: Image-based training engines
-
-- **`losses/`** - Loss functions
-  - `cross_entropy_loss.py`: Softmax with optional label smoothing
-  - `hard_mine_triplet_loss.py`: Hard-mining triplet loss
-
-- **`metrics/`** - Evaluation (CMC, mAP)
-  - `rank_cylib/`: Cython-optimized ranking for faster evaluation
-
-- **`utils/`** - Utilities
-  - `feature_extractor.py`: Simple API for inference
-  - `rerank.py`: Re-ranking for improved retrieval
-
-### Entry Points
-
-- **`scripts/main.py`**: Unified CLI for training/testing with YACS config
-- **`scripts/default_config.py`**: Configuration schema with all hyperparameters
-- **`configs/`**: Example YAML configuration files
-
-### Configuration System
-
-Uses YACS for hierarchical YAML configs. Override via command-line:
-```bash
-uv run python scripts/main.py --config-file config.yaml train.lr 0.001 train.max_epoch 100
-```
-
-Key config groups: `model`, `data`, `train`, `loss`, `test`, `sampler`
-
-### Data Tuple Format
-
-Dataset items are 4-tuples: `(impath, pid, camid, dsetid)` where `dsetid` identifies the source dataset for multi-dataset training.
-
-### Model Factory Pattern
+- **`registry.py`**: registries for backbones, heads, losses, datasets, transforms and trainers. Other packages add parts through an entry point; see `docs/extending.md`.
+- **`config.py`**: Pydantic models for the YAML config. Unknown keys and wrong values are errors. `recipes/` holds the configs that come with the library.
+- **`model.py`, `types.py`, `preprocess.py`**: the model, the data passed between parts, and preprocessing, which always comes from the model.
+- **`backbones/`** (timm, OSNet, ResNet-50), **`heads/`** (linear, BNNeck, PCB), **`losses/`**
+- **`datasets/`, `samplers.py`, `transforms.py`, `loading.py`**: images are `(path, pid, camid, dsetid)`. `dsetid` tells datasets apart when several are trained together.
+- **`training.py`, `optimizer.py`, `schedule.py`**: `train`, `resume` and the `Trainer`
+- **`evaluation/`**: embedding, distances, CMC, mAP and mINP, re-ranking, pictures of results
+- **`checkpoint.py`**: `model.safetensors` for sharing, `last.pt` for resuming
+- **`legacy.py`**: converts Torchreid checkpoints
+- **`feature_extractor.py`, `extraction.py`, `export.py`, `benchmarking.py`, `cli.py`**: using models
 
 ```python
 import pi_torchreid
-model = pi_torchreid.models.build_model(
-    name='osnet_x1_0',
-    num_classes=751,
-    loss='softmax',  # or 'triplet'
-    pretrained=True
-)
+
+extractor = pi_torchreid.FeatureExtractor("model.safetensors")
+embeddings = extractor(["a.jpg", "b.jpg"])
 ```
 
-### Feature Extraction API
+## Rules That Tests Protect
 
-```python
-from pi_torchreid.utils import FeatureExtractor
-extractor = FeatureExtractor(model_name='osnet_x1_0', model_path='checkpoint.pth')
-features = extractor(image_list)
-```
-
-## Key Resources
-
-- Documentation: https://kaiyangzhou.github.io/deep-person-reid/
-- Model Zoo: https://kaiyangzhou.github.io/deep-person-reid/MODEL_ZOO
-- Pretrained weights: https://huggingface.co/kaiyangzhou/osnet
-- Tech report: https://arxiv.org/abs/1910.10093
+- Torchreid weights of OSNet, OSNet-IBN, OSNet-AIN, ResNet-50 (also IBN) and PCB must keep loading with the same embeddings. `tests/torchreid_models.npz` holds values calculated by the old code, which is gone, so never regenerate it with the new code.
+- `tests/test_docs.py` runs the examples in `README.md` and `docs/`. Change them together with the code.
+- User-visible changes get a line in `CHANGELOG.md`.

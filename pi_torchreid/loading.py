@@ -1,6 +1,6 @@
 """Reading images in worker processes.
 
-A worker opens an image with PIL, resizes it with :meth:`Preprocess.resize` and transforms
+A worker opens an image with PIL, resizes it with :meth:`~pi_torchreid.Preprocess.resize` and transforms
 it. All of this is ``uint8``: a batch is four times smaller than normalised images would be,
 and the device normalises it far faster. An image that cannot be read is an error that names
 its path.
@@ -12,6 +12,7 @@ generator for each iteration unless it is given a generator of its own.
 
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
+import os
 import sys
 from typing import Any
 import weakref
@@ -25,7 +26,7 @@ from pi_torchreid.samplers import Sampler
 from pi_torchreid.transforms import TransformPipeline
 from pi_torchreid.types import Batch, Item
 
-__all__ = ["TrainingLoader", "evaluation_loader", "to_device"]
+__all__ = ["TrainingLoader", "evaluation_loader", "read_image", "to_device"]
 
 # What a worker is asked for: the epoch, the position in it of the first image, and the
 # images. A worker needs nothing else to be told, so it can live as long as the training.
@@ -120,7 +121,7 @@ class _BatchReader(Dataset):
         epoch, first, indices = request
         items = [self.items[index] for index in indices]
         images = [
-            self.transforms(self.preprocess.resize(_read_image(path)), (self.seed, epoch, position))
+            self.transforms(self.preprocess.resize(read_image(path)), (self.seed, epoch, position))
             for position, (path, _, _, _) in enumerate(items, start=first)
         ]
         paths, *labels = zip(*items, strict=True)
@@ -132,7 +133,8 @@ def _let_go(loader: DataLoader[Batch]) -> None:
     """Does nothing: that it is called means that the reference to ``loader`` is gone."""
 
 
-def _read_image(path: str) -> Image.Image:
+def read_image(path: str | os.PathLike[str]) -> Image.Image:
+    """Reads a whole image. Whatever is wrong with the file, the error is an ``OSError`` that names it."""
     try:
         with Image.open(path) as image:
             image.load()  # opening reads only the header

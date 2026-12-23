@@ -1,17 +1,11 @@
 # Ignore everything, then allow only what the image needs, so that datasets,
-# logs, checkpoints and local environments never reach the build context.
+# runs, checkpoints and local environments never reach the build context.
 *
 !pyproject.toml
 !uv.lock
-!setup.py
 !README.md
 !LICENSE
 !pi_torchreid
-!scripts
-!configs
-!tools
 
 **/__pycache__
 **/*.py[cod]
-**/*.so
-pi_torchreid/metrics/rank_cylib/rank_cy.c

@@ -71,8 +71,8 @@ logger = logging.getLogger(__name__)
 
 
 class Licence(BaseModel):
-    weights: str | None = None  # of the weights in this file; to be set before publishing them
-    backbone: str | None = None  # of the published weights the backbone started from
+    weights: str | None = None  #: of the weights in this file; to be set before publishing them
+    backbone: str | None = None  #: of the published weights the backbone started from
     backbone_source: str | None = None
 
 
@@ -80,14 +80,14 @@ class Header(BaseModel):
     """What a file says about its model."""
 
     format: Literal[1] = FORMAT
-    library: str  # version that wrote the file
+    library: str  #: version that wrote the file
     num_classes: int
     config: Config
     preprocess: Preprocess
     licence: Licence = Licence()
     training_data: list[str] = []
-    results: dict[str, dict[str, float | None]] = {}  # dataset -> metric -> value; JSON has no NaN, so it becomes None
-    plugins: dict[str, str] = {}  # package -> version, of the plugins that supply the backbone or head
+    results: dict[str, dict[str, float | None]] = {}  #: dataset -> metric -> value; JSON has no NaN, so it becomes None
+    plugins: dict[str, str] = {}  #: package -> version, of the plugins that supply the backbone or head
 
     @computed_field
     @property
@@ -109,7 +109,7 @@ def save_model(
     results: Mapping[str, Mapping[str, float]] | None = None,
     weights_licence: str | None = None,
 ) -> None:
-    """Saves a :class:`ReIDModel` for sharing. Its preprocessing and metric go with it.
+    """Saves a :class:`~pi_torchreid.ReIDModel` for sharing. Its preprocessing and metric go with it.
 
     The file leaves out where things are on this machine. ``data.root`` returns to its
     default and ``model.init`` keeps only a file's name. In the rest of the config, a text
@@ -202,7 +202,7 @@ def load_for_finetuning(model: nn.Module, path: str | Path) -> list[str]:
 def _read_model_file(path: str | Path, weights: bool = True) -> tuple[Header, dict[str, Tensor]]:
     _refuse_folder(path, "model.safetensors")
     try:
-        with safe_open(path, "pt") as file:
+        with safe_open(Path(path).expanduser(), "pt") as file:
             text = (file.metadata() or {}).get(_HEADER_KEY)
             header = None if text is None else _parse_header(text, path)
             state = {name: file.get_tensor(name) for name in file.keys()} if weights and header else {}  # noqa: SIM118
@@ -224,10 +224,10 @@ class TrainingState:
     """An unfinished run. Move ``model`` to its device and build the rest, then :meth:`restore`."""
 
     header: Header
-    model: ReIDModel  # on the CPU, in train mode
-    epoch: int  # finished epochs
-    images: str | None  # what the run was trained on, as given to save_training_state
-    states: dict[str, Any]  # of the optimiser, scaler, losses and random generators
+    model: ReIDModel  #: on the CPU, in train mode
+    epoch: int  #: finished epochs
+    images: str | None  #: what the run was trained on, as given to save_training_state
+    states: dict[str, Any]  #: of the optimiser, scaler, losses and random generators
 
     @property
     def config(self) -> Config:
@@ -350,7 +350,7 @@ def _set_random_states(states: dict[str, Any]) -> None:
 
 
 def _refuse_folder(path: str | Path, name: str) -> None:
-    if Path(path).is_dir():
+    if Path(path).expanduser().is_dir():
         raise IsADirectoryError(f"{path} is a folder. Give the file in it, as in {Path(path, name)}")
 
 

@@ -60,7 +60,7 @@ def load_training_data(config: DataConfig) -> TrainingData:
     logged.
 
     Raises:
-        TypeError: if a registered dataset does not extend :class:`Dataset`, or an option
+        TypeError: if a registered dataset does not extend :class:`pi_torchreid.Dataset`, or an option
             is unknown.
         ValueError: if ``config.train`` is empty, if two datasets share an image, or if one
             has nothing to train on or lists images in another form.

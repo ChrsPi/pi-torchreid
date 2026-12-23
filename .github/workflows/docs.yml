@@ -1,0 +1,54 @@
+name: Documentation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.12"
+
+      # With the library itself, because the API reference comes from its docstrings.
+      - name: Install dependencies
+        run: uv sync --locked --extra docs
+
+      - name: Build, with warnings as errors
+        run: uv run --no-sync sphinx-build -W --keep-going docs docs/_build/html
+
+      - name: Hand the site over for publishing
+        if: github.event_name == 'push' && vars.PUBLISH_DOCS == 'true'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: docs/_build/html
+
+  # Does nothing until the repository variable PUBLISH_DOCS is "true"; see docs/contributing.md.
+  publish:
+    name: Publish to GitHub Pages
+    needs: build
+    if: github.event_name == 'push' && vars.PUBLISH_DOCS == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write  # proves to GitHub Pages where the site comes from
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency: github-pages  # one at a time
+    steps:
+      - name: Publish
+        id: deployment
+        uses: actions/deploy-pages@v5
