@@ -9,7 +9,7 @@ A run lives in one folder:
   TensorBoard's name the computer.
 - ``events.out.tfevents.*``: metrics for TensorBoard.
 - ``train.log``: messages, if the command line started the run.
-- ``running.lock``: only while a process trains here, or after it was killed.
+- ``.lock``: empty. A process that trains here locks it, and never deletes it.
 
 No epoch is chosen by its results, because they come from the test datasets: the best of many
 epochs would look better than the model is on new data.
@@ -54,7 +54,7 @@ from pi_torchreid.types import Batch, Item, ReIDOutput
 
 __all__ = ["Trainer", "resume", "train"]
 
-_CONFIG, _STATE, _MODEL, _LOCK = "config.yaml", "last.pt", "model.safetensors", "running.lock"
+_CONFIG, _STATE, _MODEL, _LOCK = "config.yaml", "last.pt", "model.safetensors", ".lock"
 
 # Healthy fp16 training settles far above this loss scale, so gradients that still overflow
 # here come from a fault that skipping steps cannot repair.
@@ -516,7 +516,8 @@ def train(
             process is training in it. The message suggests :func:`resume` or another folder.
     """
     _refuse_existing_run(run_dir)
-    return _run(config, run_dir, None, device, before_run)
+    # Again once the folder is locked, because another process may have trained here by then.
+    return _run(config, run_dir, None, device, before_run, lambda: _refuse_existing_run(run_dir))
 
 
 def resume(
@@ -534,11 +535,12 @@ def resume(
     :func:`train`.
 
     Raises:
-        FileExistsError: if another process is still training in the folder.
+        FileExistsError: if another process is training in the folder, or did since this was called.
         ValueError: if ``config.yaml`` changes a setting that training depends on, or the
             training images are not the same.
     """
     path = Path(path)
+    before = _version(path)
     state = load_training_state(path)
     config = state.config
     file = path.parent / _CONFIG
@@ -547,7 +549,15 @@ def resume(
             raise ValueError(f"{file} is empty. Delete it to continue with the settings in {path.name}")
         config = load_config(file)
         _check_changes(state.config, config, file)
-    return _run(config, path.parent, state, device, before_run)
+
+    def refuse_newer_state() -> None:
+        if _version(path) != before:
+            raise FileExistsError(
+                f"Another process has trained in {path.parent} since {path.name} was read. Resume again to continue "
+                "from the newer one"
+            )
+
+    return _run(config, path.parent, state, device, before_run, refuse_newer_state)
 
 
 def _run(
@@ -556,11 +566,11 @@ def _run(
     state: TrainingState | None,
     device: torch.device | str | None,
     before_run: Callable[[], None] | None,
+    check_folder: Callable[[], None],
 ) -> dict[str, dict[str, float]]:
     trainer = TRAINERS.build(config.train.trainer, config, run_dir, state=state, device=device)
     with _claimed(Path(run_dir)):
-        if state is None:
-            _refuse_existing_run(run_dir)  # another process may have trained here in the meantime
+        check_folder()
         if before_run is not None:
             before_run()
         return trainer.run()
@@ -576,12 +586,23 @@ def _refuse_existing_run(run_dir: str | Path) -> None:
         raise FileExistsError(f"{run_dir} already holds a {_MODEL}. Use another folder")
 
 
+def _version(path: Path) -> tuple[int, int] | None:
+    """Returns numbers that change whenever a file is replaced, or None if there is none."""
+    try:
+        status = path.stat()
+    except OSError:
+        return None
+    return status.st_ino, status.st_mtime_ns
+
+
 @contextmanager
 def _claimed(run_dir: Path) -> Iterator[None]:
     """Keeps other processes from training in a folder, which would mix two runs.
 
     The system lets go of the lock when the process ends, however it ends, so a killed run can
-    be started again at once. Windows, and file systems without locks, get no such protection.
+    be started again at once. The file stays: if it were deleted, one process could lock the
+    old file and another a new one. Windows, and file systems without locks, get no such
+    protection.
     """
     run_dir.mkdir(parents=True, exist_ok=True)
     if fcntl is None:
@@ -597,10 +618,7 @@ def _claimed(run_dir: Path) -> Iterator[None]:
             ) from error
         except OSError:
             logger.debug("%s cannot be locked", path, exc_info=True)
-        try:
-            yield
-        finally:
-            path.unlink(missing_ok=True)
+        yield
 
 
 def _check_changes(old: Config, new: Config, file: Path) -> None:
