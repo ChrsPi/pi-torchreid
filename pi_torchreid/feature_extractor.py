@@ -67,6 +67,7 @@ class FeatureExtractor:
         self.batch_size = batch_size
         check_precision(precision, self.device)
         set_memory_format(self.model)
+        self._dimensions: int | None = None  # of an embedding, once it is needed
 
     @torch.no_grad()
     def __call__(self, images: ImageLike | Iterable[ImageLike] | Tensor) -> Tensor:
@@ -97,7 +98,9 @@ class FeatureExtractor:
         else:
             images = list(images)
         if not len(images):
-            return self(np.zeros((1, 1, 3), np.uint8))[:0]  # which knows D
+            if self._dimensions is None:  # only the model knows, so ask it once
+                self._dimensions = self(np.zeros((1, 1, 3), np.uint8)).shape[1]
+            return torch.empty(0, self._dimensions, dtype=torch.float32, device="cpu")
 
         parts = []
         with autocast(self.device, self.precision):

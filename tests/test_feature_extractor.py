@@ -106,6 +106,9 @@ def test_a_frame_without_crops_gives_no_rows(model):
     for nothing in ([], torch.empty(0, 3, *SIZE, dtype=torch.uint8)):
         assert extractor(nothing).shape == (0, 16)
 
+    model.embed = None  # only the first of such frames may cost anything
+    assert extractor([]).shape == (0, 16)
+
 
 def test_from_a_file(model, pictures, tmp_path):
     """The preprocessing and the metric are those in the file."""

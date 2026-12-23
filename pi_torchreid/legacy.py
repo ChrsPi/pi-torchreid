@@ -127,12 +127,13 @@ def read_torchreid(
 def _read_weights(path: str | os.PathLike[str]) -> dict[str, Tensor]:
     if Path(path).suffix == ".safetensors":
         raise ValueError(f"{path} is not an old checkpoint. A model.safetensors of this library needs no conversion")
+    file = Path(path).expanduser()
     try:
         with _allow_numpy_float32():
             try:
-                checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+                checkpoint = torch.load(file, map_location="cpu", weights_only=True)
             except UnicodeDecodeError:  # a byte string, written by Python 2
-                checkpoint = torch.load(path, map_location="cpu", weights_only=True, encoding="latin1")
+                checkpoint = torch.load(file, map_location="cpu", weights_only=True, encoding="latin1")
     except OSError:
         raise
     except Exception as error:

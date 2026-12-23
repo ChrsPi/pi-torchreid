@@ -114,6 +114,14 @@ def test_checkpoint_forms(tmp_path, arch, form):
         assert all(logits.shape == (4, 11) for logits in model(images()).logits.values())
 
 
+def test_paths_in_the_home_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # on Windows
+    save(weights("osnet_x0_25"), tmp_path).rename(tmp_path / "old.pth")
+    convert_torchreid("~/old.pth", "osnet_x0_25", tmp_path / "new.safetensors", input_size=SIZE)
+    assert_holds(load_model("~/new.safetensors")[0], weights("osnet_x0_25"))
+
+
 def test_checkpoint_from_a_gpu_that_is_not_here(tmp_path, monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(torch.serialization, "location_tag", lambda storage: "cuda:99")

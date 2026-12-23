@@ -9,7 +9,7 @@ import torch
 
 from pi_torchreid.evaluation.embedding import eval_mode
 from pi_torchreid.loading import evaluation_loader, to_device
-from pi_torchreid.model import ReIDModel
+from pi_torchreid.model import ReIDModel, autocast
 from pi_torchreid.types import Item
 
 __all__ = ["save_activation_maps"]
@@ -50,7 +50,7 @@ def save_activation_maps(
     device = next(model.parameters()).device
     loader = evaluation_loader(images, model.preprocess, batch_size=batch_size, workers=workers, seed=1)
     number = 0
-    with torch.no_grad(), eval_mode(model):
+    with torch.no_grad(), eval_mode(model), autocast(device, "fp32"):
         for batch in loader:
             features = model.backbone(to_device(batch, device, model.preprocess).images)
             if features.cls is None:

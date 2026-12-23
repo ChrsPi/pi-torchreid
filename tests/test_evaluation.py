@@ -601,6 +601,15 @@ def test_activation_maps(cls, white_is_hot, tmp_path):
     assert np.abs(both - (0.3 * image + 0.7 * heat)).mean() < 10
 
 
+def test_activation_maps_ignore_the_precision_of_the_caller(tmp_path):
+    Image.new("RGB", (32, 64), "white").save(tmp_path / "x.png")
+    model = build_model(ModelConfig(init="random", input_size=(64, 32), backbone={"name": "osnet_x0_25"}), 2)
+    for name, enabled in (("plain", False), ("autocast", True)):
+        with torch.autocast("cpu", torch.bfloat16, enabled=enabled):
+            save_activation_maps(tmp_path / name, model, [(str(tmp_path / "x.png"), 0, 0, 0)], workers=0)
+    assert (tmp_path / "plain/00000_x.jpg").read_bytes() == (tmp_path / "autocast/00000_x.jpg").read_bytes()
+
+
 # --- compared with the plainest way to calculate them, on more images --------------------
 
 

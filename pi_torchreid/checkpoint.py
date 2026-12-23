@@ -202,7 +202,7 @@ def load_for_finetuning(model: nn.Module, path: str | Path) -> list[str]:
 def _read_model_file(path: str | Path, weights: bool = True) -> tuple[Header, dict[str, Tensor]]:
     _refuse_folder(path, "model.safetensors")
     try:
-        with safe_open(path, "pt") as file:
+        with safe_open(Path(path).expanduser(), "pt") as file:
             text = (file.metadata() or {}).get(_HEADER_KEY)
             header = None if text is None else _parse_header(text, path)
             state = {name: file.get_tensor(name) for name in file.keys()} if weights and header else {}  # noqa: SIM118
@@ -350,7 +350,7 @@ def _set_random_states(states: dict[str, Any]) -> None:
 
 
 def _refuse_folder(path: str | Path, name: str) -> None:
-    if Path(path).is_dir():
+    if Path(path).expanduser().is_dir():
         raise IsADirectoryError(f"{path} is a folder. Give the file in it, as in {Path(path, name)}")
 
 
