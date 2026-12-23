@@ -9,7 +9,9 @@ position, with ``forward(BackboneOutput) -> ReIDOutput``. ``info`` is a
   feature meant for triplet-style losses. The single stream of a simple head is called
   ``global``, and numbered streams ``part_0``, ``part_1`` and so on;
 - owns every learnable weight that is not the backbone's, including class centres;
-- works with any backbone, so it reads sizes from ``info``.
+- works with any backbone, so it reads sizes from ``info``;
+- may define ``embed(BackboneOutput) -> Tensor``, which returns the same ``embedding``
+  without computing logits. Evaluation and extraction then run faster.
 
 Each module registers its head in ``HEADS`` when imported here.
 """

@@ -1,6 +1,6 @@
 """The default head: batch norm between the metric feature and the classifier."""
 
-from torch import nn
+from torch import Tensor, nn
 
 from pi_torchreid.registry import HEADS
 from pi_torchreid.types import BackboneOutput, FeatureInfo, ReIDOutput
@@ -28,3 +28,6 @@ class BNNeckHead(nn.Module):
     def forward(self, features: BackboneOutput) -> ReIDOutput:
         embedding = self.bn(features.pooled)
         return ReIDOutput(embedding, {"global": self.classifier(embedding)}, {"global": features.pooled})
+
+    def embed(self, features: BackboneOutput) -> Tensor:
+        return self.bn(features.pooled)

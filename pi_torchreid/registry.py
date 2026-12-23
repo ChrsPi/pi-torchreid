@@ -12,7 +12,7 @@ Built-in components register when ``pi_torchreid`` is imported. Installed plugin
 imported once, the first time any registry is looked at.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from importlib.metadata import EntryPoint, entry_points
 import inspect
 import sys
@@ -28,7 +28,9 @@ __all__ = [
     "TRAINERS",
     "TRANSFORMS",
     "Registry",
+    "construct",
     "load_plugins",
+    "unused_name",
 ]
 
 PLUGIN_GROUP = "pi_torchreid.plugins"
@@ -120,14 +122,7 @@ class Registry:
         component; ``options`` come from the user's config. Options that the constructor
         does not accept raise a ``TypeError`` before it runs.
         """
-        factory = self.get(name)
-        signature = inspect.signature(factory)
-        try:
-            signature.bind(*args, **options)
-        except TypeError as error:
-            accepted = ", ".join(str(p) for p in list(signature.parameters.values())[len(args) :])
-            raise TypeError(f"Cannot build {self.kind} {name!r}: {error}. Options: {accepted or 'none'}") from None
-        return factory(*args, **options)
+        return construct(self.kind, name, self.get(name), *args, **options)
 
     def provider(self, name: str) -> EntryPoint | None:
         """Returns the installed plugin that registered ``name``, or None if there is none."""
@@ -143,6 +138,29 @@ class Registry:
         """Returns every registered name, sorted."""
         load_plugins()
         return sorted(self._factories)
+
+
+def construct(kind: str, name: str, factory: Callable[..., Any], /, *args: Any, **options: Any) -> Any:
+    """Calls ``factory`` as :meth:`Registry.build` does, for components that no registry holds.
+
+    ``kind`` and ``name`` are for the error message about options it does not accept.
+    """
+    signature = inspect.signature(factory)
+    try:
+        signature.bind(*args, **options)
+    except TypeError as error:
+        accepted = ", ".join(str(p) for p in list(signature.parameters.values())[len(args) :])
+        raise TypeError(f"Cannot build {kind} {name!r}: {error}. Options: {accepted or 'none'}") from None
+    return factory(*args, **options)
+
+
+def unused_name(name: str, used: Container[str]) -> str:
+    """Returns ``name``, or ``name_2``, ``name_3`` and so on: the first that is not in ``used``."""
+    candidate, number = name, 1
+    while candidate in used:
+        number += 1
+        candidate = f"{name}_{number}"
+    return candidate
 
 
 def _describe(factory: Callable[..., Any]) -> str:

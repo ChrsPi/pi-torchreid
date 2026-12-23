@@ -99,6 +99,9 @@ class TimmBackbone(Backbone):
             stride = (self.net.feature_info[-1]["reduction"],) * 2
         elif len(shape) == 3 and token_grid and shape[1] == self._prefix + token_grid[0] * token_grid[1]:
             grid = self._grid = tuple(token_grid)
+            # At the full rate, a pretrained ViT can lose what it knows in the first epochs, or
+            # not, depending on the seed. CNNs learn more slowly with less, and do not need it.
+            self.relative_lr = 0.1
             stride = patch_embed.feat_ratio(as_scalar=False)
         else:
             raise ValueError(

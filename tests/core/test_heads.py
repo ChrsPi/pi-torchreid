@@ -7,6 +7,8 @@ from pi_torchreid.backbones import weight_decay_groups
 from pi_torchreid.backbones.osnet import VARIANTS
 from pi_torchreid.registry import BACKBONES
 
+from .conftest import ToyBackbone
+
 INFO = FeatureInfo(pooled_dim=32, patch_dim=12, grid=(8, 4), has_cls=False)
 HEAD_OPTIONS = [
     ("linear", {}),
@@ -40,6 +42,25 @@ def test_every_head_runs_on_every_backbone(backbone, options):
             assert list(output.logits) == streams
             assert all(logits.shape == (2, 7) for logits in output.logits.values())
             assert {k: v.shape for k, v in output.metric_features.items()} == {"global": (2, width)}
+
+
+@pytest.mark.parametrize(("name", "options"), HEAD_OPTIONS)
+@pytest.mark.parametrize("training", [True, False])
+def test_embed_is_the_embedding_of_forward(name, options, training):
+    model = ReIDModel(ToyBackbone(None, False), HEADS.build(name, FeatureInfo(16, 8, (8, 4), False), 7, **options))
+    model.train(training)
+    images = torch.rand(4, 3, 32, 16)
+    torch.manual_seed(1)
+    expected = model(images)
+    torch.manual_seed(1)  # dropout applies to both in training
+    with_classifier = model.embed(images)
+    assert torch.equal(with_classifier, expected.embedding)
+
+    model.head.classifier = None
+    if name == "pcb":
+        model.head.conv5 = None
+    torch.manual_seed(1)
+    assert torch.equal(model.embed(images), expected.embedding), "embed must not need the classifiers"
 
 
 def test_linear():

@@ -53,7 +53,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install dependencies
-        run: uv sync --locked --extra dev
+        run: uv sync --locked --extra dev --extra cuhk03
 
       # Keep these versions equal to the minimums in pyproject.toml.
       - name: Replace PyTorch with the oldest supported version

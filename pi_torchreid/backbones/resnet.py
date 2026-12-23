@@ -97,6 +97,7 @@ class ResNet50(Backbone):
     # The tensors of torchreid's resnet50-19c8e357.pth, in a file that weights-only loading can read.
     source = "https://download.pytorch.org/models/resnet50-0676ba61.pth"
     licence = "bsd-3-clause"
+    channels_last = True
 
     def __init__(
         self,

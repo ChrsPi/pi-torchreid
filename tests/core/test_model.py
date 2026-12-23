@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 import torch
 from torch import nn
@@ -15,6 +17,7 @@ from pi_torchreid import (
 from pi_torchreid.backbones import Backbone, weight_decay_groups
 from pi_torchreid.checkpoint import save_model
 from pi_torchreid.config import ModelConfig
+from pi_torchreid.heads.bnneck import BNNeckHead
 from pi_torchreid.registry import BACKBONES
 
 from .conftest import ToyBackbone, ToyHead
@@ -39,6 +42,35 @@ def test_build_and_forward(toy_components):
         assert isinstance(output, ReIDOutput)
         assert output.embedding.shape == (3, 8)
         assert output.logits["global"].shape == (3, 5)
+
+
+def test_embed_without_support_from_the_head(toy_components):
+    model = build_model(toy_config(), num_classes=5).eval()
+    images = torch.rand(3, 3, 32, 16)
+    assert torch.equal(model.embed(images), model(images).embedding)
+
+
+def test_embed_ignores_what_does_not_belong_to_forward():
+    class Doubled(BNNeckHead):
+        """Changes the embedding, but only in forward."""
+
+        def forward(self, features):
+            output = super().forward(features)
+            return replace(output, embedding=2 * output.embedding)
+
+    class DoubledTwice(Doubled):
+        def embed(self, features):
+            return 2 * super().embed(features)
+
+    class LayerNamedEmbed(ToyHead):
+        def __init__(self, info, num_classes):
+            super().__init__(info, num_classes)
+            self.embed = nn.Linear(1, 1)
+
+    info, images = FeatureInfo(16, 8, (8, 4), False), torch.rand(3, 3, 32, 16)
+    for head in (Doubled, DoubledTwice, LayerNamedEmbed):
+        model = ReIDModel(ToyBackbone(None, False), head(info, 5)).eval()
+        assert torch.equal(model.embed(images), model(images).embedding), head.__name__
 
 
 def test_native_size_and_random_init(toy_components):

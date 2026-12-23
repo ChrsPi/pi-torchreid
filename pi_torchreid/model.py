@@ -1,5 +1,7 @@
 """The ReID model: a backbone plus a head."""
 
+from typing import Literal
+
 import torch
 from torch import Tensor, nn
 
@@ -9,7 +11,7 @@ from pi_torchreid.preprocess import Preprocess
 from pi_torchreid.registry import BACKBONES, HEADS
 from pi_torchreid.types import BackboneOutput, FeatureInfo, ReIDOutput
 
-__all__ = ["ReIDModel", "build_model", "measure_features"]
+__all__ = ["ReIDModel", "autocast", "build_model", "measure_features"]
 
 
 class ReIDModel(nn.Module):
@@ -29,6 +31,34 @@ class ReIDModel(nn.Module):
 
     def forward(self, images: Tensor) -> ReIDOutput:
         return self.head(self.backbone(images))
+
+    def embed(self, images: Tensor) -> Tensor:
+        """Returns ``forward(images).embedding`` without the work that only training needs.
+
+        This is what evaluation and extraction call. A head can define
+        ``embed(features: BackboneOutput) -> Tensor`` to skip its classifiers.
+
+        The equality is exact, but in train mode it needs the same random state, because
+        dropout still applies, and layers that are skipped do not update their batch-norm
+        statistics.
+        """
+        features = self.backbone(images)
+        if _has_own_embed(self.head):
+            return self.head.embed(features)
+        return self.head(features).embedding
+
+
+def _has_own_embed(head: nn.Module) -> bool:
+    """Tells whether a head's ``embed`` belongs to its ``forward``.
+
+    It does not if a subclass replaced only ``forward``, or if ``embed`` is a layer.
+    """
+    for cls in type(head).__mro__:
+        if "embed" in vars(cls):
+            return True
+        if "forward" in vars(cls):
+            return False
+    return False
 
 
 def build_model(config: ModelConfig, num_classes: int) -> ReIDModel:
@@ -53,6 +83,14 @@ def build_model(config: ModelConfig, num_classes: int) -> ReIDModel:
 
         load_for_finetuning(model, config.init)
     return model
+
+
+def autocast(device: torch.device, precision: Literal["fp32", "bf16", "fp16"]) -> torch.autocast:
+    """Returns the context in which a model calculates in ``precision``, whatever the caller uses."""
+    dtypes = {"fp32": None, "bf16": torch.bfloat16, "fp16": torch.float16}
+    if precision not in dtypes:
+        raise ValueError(f"Unknown precision {precision!r}. Use one of {', '.join(dtypes)}")
+    return torch.autocast(device.type, dtype=dtypes[precision], enabled=precision != "fp32")
 
 
 def measure_features(backbone: Backbone) -> FeatureInfo:
