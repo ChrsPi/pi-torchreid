@@ -21,19 +21,19 @@ class BackboneOutput:
     pooled feature.
     """
 
-    pooled: Tensor  # [B, P], the backbone's own pooling
-    patches: Tensor  # [B, C, H, W], always a spatial map, CNN or ViT
-    cls: Tensor | None = None  # [B, C], None if there is no class token
-    extras: dict[str, Tensor] = field(default_factory=dict)  # e.g. an earlier layer
+    pooled: Tensor  #: [B, P], the backbone's own pooling
+    patches: Tensor  #: [B, C, H, W], always a spatial map, CNN or ViT
+    cls: Tensor | None = None  #: [B, C], None if there is no class token
+    extras: dict[str, Tensor] = field(default_factory=dict)  #: e.g. an earlier layer
 
 
 @dataclass
 class FeatureInfo:
     """What a head needs to know about its backbone to build its layers."""
 
-    pooled_dim: int  # P
-    patch_dim: int  # C
-    grid: tuple[int, int]  # H, W
+    pooled_dim: int  #: P
+    patch_dim: int  #: C
+    grid: tuple[int, int]  #: H, W
     has_cls: bool
 
 
@@ -41,10 +41,10 @@ class FeatureInfo:
 class ReIDOutput:
     """What every head, and so every model, returns in both train and eval mode."""
 
-    embedding: Tensor  # [B, D], compare images with this; not normalised by the library
-    logits: dict[str, Tensor]  # stream name -> [B, num_ids]
-    metric_features: dict[str, Tensor]  # stream name -> features for triplet-style losses
-    extras: dict[str, Tensor] = field(default_factory=dict)  # for a matching custom loss
+    embedding: Tensor  #: [B, D], compare images with this; not normalised by the library
+    logits: dict[str, Tensor]  #: stream name -> [B, num_ids]
+    metric_features: dict[str, Tensor]  #: stream name -> features for triplet-style losses
+    extras: dict[str, Tensor] = field(default_factory=dict)  #: for a matching custom loss
 
 
 @dataclass
@@ -55,10 +55,10 @@ class Batch:
     normalises them on the device. Losses therefore get exactly what the model got.
     """
 
-    images: Tensor  # [B, 3, H, W], uint8 or normalised float32
-    pids: Tensor  # [B] int64; in training, from 0 to num_classes - 1
-    camids: Tensor  # [B] int64
-    dsetids: Tensor  # [B] int64
+    images: Tensor  #: [B, 3, H, W], uint8 or normalised float32
+    pids: Tensor  #: [B] int64; in training, from 0 to num_classes - 1
+    camids: Tensor  #: [B] int64
+    dsetids: Tensor  #: [B] int64
     paths: list[str]
 
     def to(self, device: torch.device | str) -> "Batch":
@@ -83,10 +83,10 @@ class EmbeddingSet:
     is a slice, a boolean mask or a list of positions, as in ``query[query.dsetids == 2]``.
     """
 
-    embeddings: Tensor  # [N, D] float32, not normalised
-    pids: Tensor  # [N] int64
-    camids: Tensor  # [N] int64
-    dsetids: Tensor  # [N] int64
+    embeddings: Tensor  #: [N, D] float32, not normalised
+    pids: Tensor  #: [N] int64
+    camids: Tensor  #: [N] int64
+    dsetids: Tensor  #: [N] int64
 
     def __post_init__(self) -> None:
         shapes = [tuple(getattr(self, f.name).shape) for f in fields(self)]

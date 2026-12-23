@@ -32,7 +32,7 @@ def rerank(
 
     The three matrices and the result take ``4 * images ** 2`` bytes, where ``images`` counts
     both query and gallery: 1.5 GB for the 19,000 of Market-1501, but 35 GB for the 94,000 of
-    MSMT17. What is needed on top is small. :func:`check_memory` tells beforehand if it fits.
+    MSMT17. What is needed on top is small. ``check_memory`` tells beforehand if it fits.
 
     Reference: Zhong et al. Re-ranking Person Re-identification with k-reciprocal Encoding.
     CVPR 2017.

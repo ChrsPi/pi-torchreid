@@ -241,7 +241,7 @@ def load_config(path: str | Path, overrides: Iterable[str] = ()) -> Config:
 
 
 def save_config(config: Config, path: str | Path) -> None:
-    """Writes every value of ``config`` as YAML, for :func:`load_config` to read back.
+    """Writes every value of ``config`` as YAML, for :func:`~pi_torchreid.load_config` to read back.
 
     A file that is already there is replaced only once the new one is complete.
     """

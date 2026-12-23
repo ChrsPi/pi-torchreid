@@ -29,7 +29,7 @@ class MSMT17(Dataset):
 
     Test pids are numbered separately in those files, so they get an offset. Results are
     usually reported without training on the images of ``list_val.txt``: only
-    :meth:`all_images` includes them.
+    ``all_images: true`` includes them.
 
     4101 people, 15 cameras; 30248 training, 2373 validation, 11659 query and 82161 gallery
     images.

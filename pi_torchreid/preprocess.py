@@ -1,6 +1,7 @@
 """Turning an image into model input."""
 
 from dataclasses import dataclass
+from typing import Any
 
 from PIL import Image
 import torch
@@ -26,10 +27,10 @@ class Preprocess:
     ``Preprocess(**stored)`` reads it back.
     """
 
-    size: tuple[int, int]  # height, width
+    size: tuple[int, int]  #: height, width
     mean: tuple[float, float, float] = IMAGENET_MEAN
     std: tuple[float, float, float] = IMAGENET_STD
-    interpolation: str = "bilinear"  # a torchvision InterpolationMode value
+    interpolation: str = "bilinear"  #: a torchvision InterpolationMode value
 
     def __post_init__(self) -> None:
         # JSON and YAML give lists.
@@ -50,13 +51,18 @@ class Preprocess:
         Nothing is cropped: ReID images are already tight crops. PIL images are resized
         before conversion, which is what existing torchreid weights were trained with.
         """
-        if isinstance(image, Tensor):
-            if image.dtype != torch.uint8 or image.ndim != 3 or image.shape[0] != 3:
-                raise ValueError(f"Expected a uint8 [3, H, W] tensor, got {image.dtype} {list(image.shape)}")
-        else:
-            image = image if image.mode == "RGB" else image.convert("RGB")  # which would copy it
-        image = tvf.resize(image, list(self.size), InterpolationMode(self.interpolation), antialias=True)
-        return image if isinstance(image, Tensor) else tvf.pil_to_tensor(image)
+        if not isinstance(image, Tensor):
+            return tvf.pil_to_tensor(self.resize_pil(image))
+        if image.dtype != torch.uint8 or image.ndim != 3 or image.shape[0] != 3:
+            raise ValueError(f"Expected a uint8 [3, H, W] tensor, got {image.dtype} {list(image.shape)}")
+        return self._resize(image)
+
+    def resize_pil(self, image: Image.Image) -> Image.Image:
+        """Resizes like :meth:`resize`, and returns an RGB image of PIL."""
+        return self._resize(image if image.mode == "RGB" else image.convert("RGB"))  # which would copy it
+
+    def _resize(self, image: Any) -> Any:
+        return tvf.resize(image, list(self.size), InterpolationMode(self.interpolation), antialias=True)
 
     def normalize(self, images: Tensor) -> Tensor:
         """Turns ``uint8 [..., 3, H, W]``, one image or a batch on any device, into model input."""

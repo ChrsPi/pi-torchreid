@@ -72,7 +72,7 @@ def embed_images(
     start = reported = time.perf_counter()
     with (
         torch.no_grad(),
-        _eval_mode(model),
+        eval_mode(model),
         torch.random.fork_rng(devices=[device] if device.type == "cuda" else []),
         in_precision,
     ):
@@ -81,7 +81,7 @@ def embed_images(
             part = model.embed(images).float().cpu()
             finite = part.isfinite().all(1)
             if not finite.all():
-                raise ValueError(_not_finite(batch.paths[int(finite.int().argmin())], precision))
+                raise ValueError(explain_not_finite(batch.paths[int(finite.int().argmin())], precision))
             if not done:  # Joining all batches at the end would need twice the memory.
                 embeddings = torch.empty(len(items), part.shape[1])
             embeddings[done : done + len(part)] = part
@@ -100,7 +100,7 @@ def labels(items: Sequence[Item]) -> tuple[Tensor, Tensor, Tensor]:
 
 
 @contextmanager
-def _eval_mode(model: nn.Module) -> Iterator[None]:
+def eval_mode(model: nn.Module) -> Iterator[None]:
     """Sets the flags themselves: ``train`` and ``eval`` may be overridden, or do more than this."""
     modes = {module: module.training for module in model.modules()}
     try:
@@ -112,8 +112,8 @@ def _eval_mode(model: nn.Module) -> Iterator[None]:
             module.training = training
 
 
-def _not_finite(path: str, precision: str) -> str:
-    message = f"The embedding of {path} is not finite. "
+def explain_not_finite(image: str, precision: str) -> str:
+    message = f"The embedding of {image} is not finite. "
     if precision == "fp16":
         return message + "The model's values may be too large for fp16; use bf16 or fp32"
     return message + (

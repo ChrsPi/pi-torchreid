@@ -29,7 +29,7 @@ class Dataset:
       otherwise.
 
     The order of each list must not depend on the file system, because it decides which
-    images form a batch. :func:`find_images` sorts.
+    images form a batch. :func:`~pi_torchreid.datasets.base.find_images` sorts.
 
     Every construction with the same options must give the same lists: a dataset is built
     separately for training, for testing and for resuming a run. A random split should
@@ -42,12 +42,12 @@ class Dataset:
     query: Sequence[Item] = ()
     gallery: Sequence[Item] = ()
 
-    # Skip gallery images of the query's individual from the query's own camera.
+    #: Skip gallery images of the query's individual from the query's own camera.
     ignore_same_camera: bool = True
-    # There is nothing to test on. Without this, empty query and gallery lists are an error.
+    #: There is nothing to test on. Without this, empty query and gallery lists are an error.
     train_only: bool = False
-    # Labels of gallery images that show nobody in particular, such as background. They
-    # stay in the gallery, where they can be wrong matches, and are never trained on.
+    #: Labels of gallery images that show nobody in particular, such as background. They
+    #: stay in the gallery, where they can be wrong matches, and are never trained on.
     junk_pids: frozenset[int] = frozenset()
 
     def all_images(self) -> list[Item]:

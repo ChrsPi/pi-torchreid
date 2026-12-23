@@ -1,258 +1,245 @@
-"""Tests for loss functions."""
+"""The built-in losses, and how a loss is spread over several streams."""
+
+import math
 
 import pytest
 import torch
 
-from pi_torchreid.losses import CrossEntropyLoss, DeepSupervision, TripletLoss
+from pi_torchreid import LOSSES, Batch, ReIDOutput
+from pi_torchreid.losses import over_streams
+
+DEVICES = ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA"))]
+PARTS = {name: torch.tensor(value) for name, value in {"global": 8.0, "part_0": 1.0, "part_1": 3.0}.items()}
 
 
-class TestCrossEntropyLoss:
-    """Test CrossEntropyLoss."""
-
-    def test_cross_entropy_loss_basic(self, device):
-        """Test basic forward pass with valid inputs."""
-        loss_fn = CrossEntropyLoss(num_classes=11, label_smooth=True, use_gpu=device.type == "cuda")
-        inputs = torch.randn(4, 10).to(device)
-        targets = torch.tensor([0, 1, 2, 3]).to(device)
-        loss = loss_fn(inputs, targets)
-        assert isinstance(loss, torch.Tensor)
-        assert loss.dim() == 0  # Scalar
-        assert loss.item() > 0
-
-    def test_cross_entropy_loss_no_smoothing(self, device):
-        """Test with label_smooth=False."""
-        loss_fn = CrossEntropyLoss(num_classes=10, label_smooth=False, use_gpu=device.type == "cuda")
-        inputs = torch.randn(4, 10).to(device)
-        targets = torch.tensor([0, 1, 2, 3]).to(device)
-        loss = loss_fn(inputs, targets)
-        assert loss.item() > 0
-
-    @pytest.mark.parametrize("num_classes", [2, 10, 100, 751])
-    def test_cross_entropy_loss_num_classes(self, num_classes, device):
-        """Test with different num_classes values."""
-        loss_fn = CrossEntropyLoss(num_classes=num_classes, label_smooth=True, use_gpu=device.type == "cuda")
-        inputs = torch.randn(4, num_classes).to(device)
-        targets = (torch.tensor([0, 1, 2, 3]) % num_classes).to(device)
-        loss = loss_fn(inputs, targets)
-        assert loss.item() > 0
-
-    @pytest.mark.parametrize("eps", [0.0, 0.1, 0.5])
-    def test_cross_entropy_loss_eps(self, eps, device):
-        """Test with different eps values."""
-        loss_fn = CrossEntropyLoss(num_classes=10, eps=eps, label_smooth=True, use_gpu=device.type == "cuda")
-        inputs = torch.randn(4, 10).to(device)
-        targets = torch.tensor([0, 1, 2, 3]).to(device)
-        loss = loss_fn(inputs, targets)
-        assert loss.item() > 0
-
-    @pytest.mark.parametrize("use_gpu", [True, False])
-    def test_cross_entropy_loss_use_gpu(self, use_gpu):
-        """Test with use_gpu parameter."""
-        if use_gpu and not torch.cuda.is_available():
-            pytest.skip("CUDA not available")
-        # For use_gpu=False, use CPU device
-        test_device = torch.device("cuda" if use_gpu and torch.cuda.is_available() else "cpu")
-        loss_fn = CrossEntropyLoss(num_classes=10, use_gpu=use_gpu)
-        inputs = torch.randn(4, 10).to(test_device)
-        targets = torch.tensor([0, 1, 2, 3]).to(test_device)
-        loss = loss_fn(inputs, targets)
-        assert loss.item() > 0
-
-    def test_cross_entropy_loss_single_class(self, device):
-        """Test edge case with single class."""
-        loss_fn = CrossEntropyLoss(num_classes=1, label_smooth=True, use_gpu=device.type == "cuda")
-        inputs = torch.randn(4, 1).to(device)
-        targets = torch.tensor([0, 0, 0, 0]).to(device)
-        loss = loss_fn(inputs, targets)
-        assert loss.item() >= 0
-
-    def test_cross_entropy_loss_large_batch(self, device):
-        """Test with large batch size."""
-        loss_fn = CrossEntropyLoss(num_classes=10, label_smooth=True, use_gpu=device.type == "cuda")
-        inputs = torch.randn(128, 10).to(device)
-        targets = torch.randint(0, 10, (128,)).to(device)
-        loss = loss_fn(inputs, targets)
-        assert loss.item() > 0
-
-    def test_cross_entropy_loss_gradient(self, device):
-        """Test gradient computation."""
-        loss_fn = CrossEntropyLoss(num_classes=10, label_smooth=True, use_gpu=device.type == "cuda")
-        inputs = torch.randn(4, 10, device=device, requires_grad=True)
-        targets = torch.tensor([0, 1, 2, 3]).to(device)
-        loss = loss_fn(inputs, targets)
-        loss.backward()
-        # Check that gradient was computed (should exist and not be None)
-        assert inputs.grad is not None
-        assert not torch.isnan(inputs.grad).any()
-
-    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
-    @pytest.mark.parametrize("label_smooth", [True, False])
-    @pytest.mark.parametrize("num_classes", [2, 10, 751])
-    def test_matches_label_smoothing_formula(self, dtype, label_smooth, num_classes, device, random_seed):
-        """Values and gradients equal the published formula: (1 - eps) * one_hot + eps / K."""
-        inputs = torch.randn(16, num_classes, device=device, dtype=dtype, requires_grad=True)
-        targets = torch.randint(0, num_classes, (16,), device=device)
-        eps = 0.1 if label_smooth else 0.0
-
-        smoothed = (1 - eps) * torch.nn.functional.one_hot(targets, num_classes).to(dtype) + eps / num_classes
-        expected = (-smoothed * torch.nn.functional.log_softmax(inputs, dim=1)).sum(1).mean()
-        loss = CrossEntropyLoss(num_classes=num_classes, label_smooth=label_smooth)(inputs, targets)
-
-        torch.testing.assert_close(loss, expected)
-        torch.testing.assert_close(
-            torch.autograd.grad(loss, inputs)[0], torch.autograd.grad(expected, inputs)[0], rtol=1e-5, atol=1e-7
-        )
+@pytest.fixture(autouse=True)
+def _same_numbers_in_every_run():
+    torch.manual_seed(0)
 
 
-AUTOCAST_CASES = [
-    pytest.param("cpu", torch.bfloat16),
-    pytest.param("cuda", torch.float16, marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")),
-    pytest.param("cuda", torch.bfloat16, marks=pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")),
-]
+def output_of(logits=None, features=None):
+    as_streams = lambda value: value if isinstance(value, dict) else {"global": value}  # noqa: E731
+    return ReIDOutput(torch.empty(0), as_streams(logits), as_streams(features))
 
 
-@pytest.mark.parametrize(("device_type", "dtype"), AUTOCAST_CASES)
-@pytest.mark.parametrize("loss_fn", [CrossEntropyLoss(num_classes=32), TripletLoss()], ids=["softmax", "triplet"])
-def test_losses_use_float32_under_autocast(loss_fn, device_type, dtype, random_seed):
-    """Half precision inputs give the same loss as the same values in float32, with finite gradients."""
-    # The squared norms are about 2.9e6, far beyond the float16 maximum of 65504.
-    inputs = (300 * torch.randn(8, 32, device=device_type)).to(dtype).requires_grad_()
-    targets = torch.arange(8, device=device_type) // 2
+def batch_of(pids, device="cpu"):
+    pids = torch.as_tensor(pids, device=device)
+    return Batch(torch.empty(0), pids, pids, pids, [])
 
-    with torch.autocast(device_type, dtype=dtype):
-        loss = loss_fn(inputs, targets)
+
+def triplet(features, pids, **options):
+    features = torch.as_tensor(features)
+    return LOSSES.build("triplet", **options)(output_of(features=features), batch_of(pids, features.device))
+
+
+# --- streams -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("weights", "expected"),
+    [
+        (None, 4.0),
+        ({"*": 1.0}, 4.0),
+        ({"global": 1.0, "part_*": 0.5}, 8 + 0.5 * 2),
+        ({"part_?": 1.0, "part_1": 2.0}, 2 + 2 * 3),  # part_1 counts in both
+        ({"part_[1-9]": 1.0}, 3.0),
+        ({"global": 0.0, "part_0": 1.0}, 1.0),
+    ],
+)
+def test_streams_are_averaged_by_pattern_and_then_weighted(weights, expected):
+    assert over_streams(lambda x: x, PARTS, weights).item() == pytest.approx(expected)
+
+
+def test_each_stream_is_calculated_once():
+    calls = []
+    over_streams(lambda x: calls.append(x.item()) or x, PARTS, {"*": 1.0, "part_*": 1.0, "global": 2.0})
+    assert sorted(calls) == [1.0, 3.0, 8.0]
+
+
+@pytest.mark.parametrize("pattern", ["parts_*", "part", "PART_0"])
+def test_a_pattern_without_streams_names_those_there_are(pattern):
+    with pytest.raises(ValueError, match=rf"{pattern}.*global, part_0, part_1".replace("*.", "[*].", 1)):
+        over_streams(lambda x: x, PARTS, {"global": 1.0, pattern: 1.0})
+
+
+@pytest.mark.parametrize("weights", [{}, ["global"], "global"])
+def test_weights_must_be_a_mapping(weights):
+    with pytest.raises(ValueError, match="weight.*global, part_0, part_1"):
+        over_streams(lambda x: x, PARTS, weights)
+
+
+def test_a_head_without_streams_is_an_error():
+    with pytest.raises(ValueError, match="no streams"):
+        over_streams(lambda x: x, {})
+
+
+@pytest.mark.parametrize("name", ["cross_entropy", "triplet"])
+def test_built_in_losses_take_stream_weights(name):
+    pids = [0, 0, 1, 1]
+    streams = {key: torch.randn(4, 8) for key in PARTS}
+    output = output_of(streams, streams)
+    alone = {
+        key: LOSSES.build(name)(output_of({key: x}, {key: x}), batch_of(pids)).item() for key, x in streams.items()
+    }
+
+    mean = LOSSES.build(name)(output, batch_of(pids)).item()
+    weighted = LOSSES.build(name, streams={"global": 1.0, "part_*": 0.5})(output, batch_of(pids)).item()
+
+    assert mean == pytest.approx(sum(alone.values()) / 3)
+    assert weighted == pytest.approx(alone["global"] + 0.5 * (alone["part_0"] + alone["part_1"]) / 2)
+
+
+# --- cross-entropy -------------------------------------------------------------------
+
+
+def test_cross_entropy_by_hand():
+    logits = torch.tensor([[2.0, 0.0, 0.0]])
+    log_total = math.log(math.exp(2) + 2)
+    plain = LOSSES.build("cross_entropy")(output_of(logits), batch_of([0]))
+    smoothed = LOSSES.build("cross_entropy", label_smoothing=0.3)(output_of(logits), batch_of([0]))
+    assert plain.item() == pytest.approx(log_total - 2)
+    assert smoothed.item() == pytest.approx(0.8 * (log_total - 2) + 0.2 * log_total)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("smoothing", [0.0, 0.1, 0.5])
+def test_cross_entropy_equals_exact_arithmetic(smoothing, device):
+    values, pids = 5 * torch.randn(64, 751), torch.randint(0, 751, (64,))
+    target = torch.full((64, 751), smoothing / 751, dtype=torch.float64)
+    target[torch.arange(64), pids] += 1 - smoothing
+    exact = values.double()
+    expected = -(target * (exact - exact.logsumexp(1, keepdim=True))).sum(1).mean()
+
+    logits = values.to(device).requires_grad_()
+    loss = LOSSES.build("cross_entropy", label_smoothing=smoothing)(output_of(logits), batch_of(pids, device))
     loss.backward()
-
-    assert loss.dtype == torch.float32
-    assert torch.isfinite(loss)
-    assert torch.isfinite(inputs.grad).all()
-    torch.testing.assert_close(loss, loss_fn(inputs.detach().float(), targets))
+    assert loss.item() == pytest.approx(expected.item(), rel=1e-5)
+    torch.testing.assert_close(logits.grad.cpu(), ((exact.softmax(1) - target) / 64).float(), rtol=1e-5, atol=1e-7)
 
 
-class TestTripletLoss:
-    """Test TripletLoss."""
+# --- triplet -------------------------------------------------------------------------
 
-    def test_triplet_loss_basic(self):
-        """Test basic forward pass with valid inputs."""
-        loss_fn = TripletLoss(margin=0.3)
-        features = torch.randn(4, 512)
-        targets = torch.tensor([0, 0, 1, 1])
-        loss = loss_fn(features, targets)
-        assert isinstance(loss, torch.Tensor)
-        assert loss.dim() == 0  # Scalar
-        assert loss.item() >= 0
-
-    @pytest.mark.parametrize("margin", [0.1, 0.3, 0.5, 1.0])
-    def test_triplet_loss_margin(self, margin):
-        """Test with different margin values."""
-        loss_fn = TripletLoss(margin=margin)
-        features = torch.randn(4, 512)
-        targets = torch.tensor([0, 0, 1, 1])
-        loss = loss_fn(features, targets)
-        assert loss.item() >= 0
-
-    def test_triplet_loss_same_identity(self):
-        """A batch with one identity has no negatives, which is a sampling mistake."""
-        with pytest.raises(ValueError, match="at least two identities"):
-            TripletLoss(margin=0.3)(torch.randn(4, 512), torch.tensor([0, 0, 0, 0]))
-
-    def test_triplet_loss_different_identities(self, random_seed):
-        """An anchor without another positive uses itself, so only the hardest negative counts."""
-        features = torch.randn(4, 8) * 0.1
-        distances = torch.cdist(features, features).fill_diagonal_(float("inf"))
-        expected = (1.0 - distances.min(dim=1).values).clamp(min=0).mean()
-        loss = TripletLoss(margin=1.0)(features, torch.tensor([0, 1, 2, 3]))
-        torch.testing.assert_close(loss, expected, rtol=1e-4, atol=1e-4)
-
-    def test_triplet_loss_known_value(self):
-        """Hardest positive and negative distances computed by hand."""
-        features = torch.tensor([[0.0, 0.0], [3.0, 4.0], [0.0, 2.0], [0.0, 3.0]])
-        # (d_ap, d_an) per anchor: (5, 2), (5, sqrt(10)), (1, 2), (1, 3)
-        expected = ((5 - 2 + 0.3) + (5 - 10**0.5 + 0.3) + 0 + 0) / 4
-        loss = TripletLoss(margin=0.3)(features, torch.tensor([0, 0, 1, 1]))
-        assert loss.item() == pytest.approx(expected, rel=1e-5)
-
-    def test_triplet_loss_valid_pairs(self):
-        """Test with valid positive and negative pairs."""
-        loss_fn = TripletLoss(margin=0.3)
-        features = torch.randn(8, 512)
-        targets = torch.tensor([0, 0, 0, 1, 1, 1, 2, 2])  # Multiple identities
-        loss = loss_fn(features, targets)
-        assert loss.item() >= 0
-
-    def test_triplet_loss_different_feature_dims(self):
-        """Test with different feature dimensions."""
-        for feat_dim in [128, 256, 512, 1024]:
-            loss_fn = TripletLoss(margin=0.3)
-            features = torch.randn(4, feat_dim)
-            targets = torch.tensor([0, 0, 1, 1])
-            loss = loss_fn(features, targets)
-            assert loss.item() >= 0
-
-    def test_triplet_loss_gradient(self):
-        """Test gradient computation."""
-        loss_fn = TripletLoss(margin=0.3)
-        features = torch.randn(4, 512, requires_grad=True)
-        targets = torch.tensor([0, 0, 1, 1])
-        loss = loss_fn(features, targets)
-        loss.backward()
-        assert features.grad is not None
-        assert not torch.isnan(features.grad).any()
-
-    def test_triplet_loss_large_batch(self):
-        """Test with large batch size."""
-        loss_fn = TripletLoss(margin=0.3)
-        features = torch.randn(64, 512)
-        targets = torch.randint(0, 10, (64,))
-        loss = loss_fn(features, targets)
-        assert loss.item() >= 0
+# The furthest positive and nearest negative of each point are (5, 2), (5, sqrt(10)), (1, 2) and (1, 3).
+POINTS, POINT_PIDS = [[0.0, 0.0], [3.0, 4.0], [0.0, 2.0], [0.0, 3.0]], [0, 0, 1, 1]
+DIFFERENCES = [5 - 2, 5 - 10**0.5, 1 - 2, 1 - 3]
 
 
-class TestDeepSupervision:
-    """Test DeepSupervision helper function."""
+@pytest.mark.parametrize("margin", [0.0, 0.3, 1.5])
+def test_triplet_by_hand(margin):
+    expected = sum(max(0, difference + margin) for difference in DIFFERENCES) / 4
+    assert triplet(POINTS, POINT_PIDS, margin=margin).item() == pytest.approx(expected, rel=1e-5)
 
-    def test_deep_supervision_basic(self, device):
-        """Test basic DeepSupervision functionality."""
-        criterion = CrossEntropyLoss(num_classes=10, label_smooth=True, use_gpu=device.type == "cuda")
-        xs = (torch.randn(4, 10).to(device), torch.randn(4, 10).to(device), torch.randn(4, 10).to(device))
-        y = torch.tensor([0, 1, 2, 3]).to(device)
-        loss = DeepSupervision(criterion, xs, y)
-        assert isinstance(loss, torch.Tensor)
-        assert loss.item() > 0
 
-    def test_deep_supervision_averaging(self, device):
-        """Test that DeepSupervision averages losses correctly."""
-        criterion = CrossEntropyLoss(num_classes=10, label_smooth=True, use_gpu=device.type == "cuda")
-        xs = (torch.randn(4, 10).to(device), torch.randn(4, 10).to(device))
-        y = torch.tensor([0, 1, 2, 3]).to(device)
-        loss = DeepSupervision(criterion, xs, y)
-        # Should be average of individual losses
-        loss1 = criterion(xs[0], y)
-        loss2 = criterion(xs[1], y)
-        expected_loss = (loss1 + loss2) / 2
-        assert torch.allclose(loss, expected_loss, rtol=1e-5)
+def test_soft_margin_by_hand():
+    expected = sum(math.log1p(math.exp(difference)) for difference in DIFFERENCES) / 4
+    assert triplet(POINTS, POINT_PIDS, margin=None).item() == pytest.approx(expected, rel=1e-5)
 
-    def test_deep_supervision_single_input(self, device):
-        """Test DeepSupervision with single input."""
-        criterion = CrossEntropyLoss(num_classes=10, label_smooth=True, use_gpu=device.type == "cuda")
-        xs = (torch.randn(4, 10).to(device),)
-        y = torch.tensor([0, 1, 2, 3]).to(device)
-        loss = DeepSupervision(criterion, xs, y)
-        expected_loss = criterion(xs[0], y)
-        assert torch.allclose(loss, expected_loss, rtol=1e-5)
 
-    def test_deep_supervision_multiple_inputs(self, device):
-        """Test DeepSupervision with multiple inputs."""
-        criterion = CrossEntropyLoss(num_classes=10, label_smooth=True, use_gpu=device.type == "cuda")
-        xs = (
-            torch.randn(4, 10).to(device),
-            torch.randn(4, 10).to(device),
-            torch.randn(4, 10).to(device),
-            torch.randn(4, 10).to(device),
-        )
-        y = torch.tensor([0, 1, 2, 3]).to(device)
-        loss = DeepSupervision(criterion, xs, y)
-        # Should be average of all losses
-        individual_losses = [criterion(x, y) for x in xs]
-        expected_loss = sum(individual_losses) / len(individual_losses)
-        assert torch.allclose(loss, expected_loss, rtol=1e-5)
+def test_an_image_alone_with_its_pid_only_pushes_others_away():
+    features = torch.tensor([[0.0, 0.0], [3.0, 4.0]], requires_grad=True)
+    loss = triplet(features, [0, 1], margin=6.0)
+    loss.backward()
+    assert loss.item() == pytest.approx(6 - 5)
+    assert features.grad[0].tolist() == pytest.approx([0.6, 0.8])  # a step against this is a step apart
+
+
+@pytest.mark.parametrize("pids", [[7], [7, 7, 7, 7]])
+def test_a_batch_of_one_individual_is_an_error(pids):
+    with pytest.raises(ValueError, match="at least two individuals.*identity sampler"):
+        triplet(torch.randn(len(pids), 8), pids)
+
+
+@pytest.mark.parametrize("margin", [0.3, None])
+def test_a_later_batch_of_one_individual_is_never_a_usable_value(margin):
+    loss = LOSSES.build("triplet", margin=margin)
+    output = output_of(features=torch.randn(4, 8))
+    assert loss(output, batch_of([0, 0, 1, 1])).isfinite()
+    assert loss(output, batch_of([1, 1, 1, 1])).isnan()
+
+
+def assert_exact_triplet(values, pids, margin, device, tolerance):
+    """Compares the loss and its gradient with a simple calculation in float64."""
+    exact = values.double().requires_grad_()
+    distances = (exact[:, None] - exact).pow(2).sum(2).clamp(min=1e-30).sqrt()
+    same = pids[:, None] == pids
+    hardest = [(row[own].max(), row[~own].min()) for row, own in zip(distances, same, strict=True)]
+    expected = sum((positive - negative + margin).clamp(min=0) for positive, negative in hardest) / len(pids)
+    expected.backward()
+
+    features = values.to(device).requires_grad_()
+    loss = triplet(features, pids, margin=margin)
+    loss.backward()
+    assert loss.item() == pytest.approx(expected.item(), rel=tolerance)
+    atol = tolerance * exact.grad.abs().max()
+    torch.testing.assert_close(features.grad.cpu(), exact.grad.float(), rtol=0, atol=atol)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("pids", [torch.arange(32) // 4, torch.arange(32) // 3, torch.arange(32)])
+def test_triplet_equals_exact_arithmetic(pids, device):
+    """Also for long features that are close together, where rounding errors are largest."""
+    values = 30 * (0.3 * torch.randn(32, 384) + torch.randn(384))
+    assert_exact_triplet(values, pids, 500.0, device, tolerance=1e-5)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("margin", [0.0, 0.3, 5.0])  # with 0, some images are far enough from others
+@pytest.mark.parametrize("repeated", [False, True])  # as when a sampler repeats an image, so that distances tie
+def test_triplet_with_repeated_images(repeated, margin, device):
+    values = 0.1 * torch.randn(32, 128)
+    if repeated:
+        values[1::4] = values[::4]
+    assert_exact_triplet(values, torch.arange(32) // 4, margin, device, tolerance=1e-4)
+
+
+@pytest.mark.parametrize("margin", [0.3, None])
+@pytest.mark.parametrize("scale", [0.0, 1.0, 1000.0])
+def test_equal_features_give_finite_gradients(margin, scale):
+    features = (scale * torch.randn(1, 64)).repeat(8, 1).requires_grad_()
+    loss = triplet(features, [0, 0, 1, 1, 2, 2, 3, 3], margin=margin)
+    loss.backward()
+    assert loss.isfinite()
+    assert features.grad.isfinite().all()
+
+
+def test_a_feature_that_is_not_finite_is_not_hidden():
+    features = torch.randn(4, 8)
+    features[2, 3] = torch.nan
+    assert triplet(features, [0, 0, 1, 1]).isnan()
+
+
+# --- both ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("device", DEVICES)
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
+@pytest.mark.parametrize("autocast", [True, False])
+@pytest.mark.parametrize("name", ["cross_entropy", "triplet"])
+def test_half_precision_input_is_calculated_in_float32(name, autocast, dtype, device):
+    # Squared lengths are about 2.9e6, and float16 ends at 65504.
+    values = (300 * torch.randn(8, 32, device=device)).to(dtype).requires_grad_()
+    batch = batch_of([0, 0, 1, 1, 2, 2, 3, 3], device)
+    loss = LOSSES.build(name)
+
+    with torch.autocast(device, dtype=dtype, enabled=autocast):
+        value = loss(output_of(values, values), batch)
+    value.backward()
+
+    exact = values.detach().float()
+    assert value.dtype == torch.float32
+    assert torch.equal(value, loss(output_of(exact, exact), batch))
+    assert values.grad.isfinite().all()
+    assert values.grad.any()
+
+
+@pytest.mark.parametrize(
+    ("name", "options"),
+    [
+        ("cross_entropy", {"label_smoothing": 1.1}),
+        ("cross_entropy", {"label_smoothing": -0.1}),
+        ("triplet", {"margin": -1}),
+    ],
+)
+def test_impossible_options_are_errors_when_building(name, options):
+    with pytest.raises(ValueError, match=f"{next(iter(options))} must be"):
+        LOSSES.build(name, **options)

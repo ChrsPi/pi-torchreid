@@ -1,428 +1,94 @@
 # Pi-Torchreid
 
-Pi-Torchreid is a general object re-identification library for [PyTorch](https://pytorch.org/), released under the MIT license. It continues [Torchreid](https://github.com/KaiyangZhou/deep-person-reid) by Kaiyang Zhou, the library behind [Omni-Scale Feature Learning for Person Re-Identification (ICCV'19)](https://arxiv.org/abs/1905.00953), and is developed independently of it. Most of the bundled datasets and pretrained weights are for person re-ID.
+[![CI](https://github.com/ChrsPi/pi-torchreid/actions/workflows/ci.yml/badge.svg)](https://github.com/ChrsPi/pi-torchreid/actions/workflows/ci.yml)
 
-It is not a drop-in replacement for Torchreid: the package is called `pi_torchreid`, and old APIs and configs may change. Existing Torchreid weights of the models below still load.
+Pi-Torchreid is a [PyTorch](https://pytorch.org/) library for object re-identification: finding images of the same person, vehicle or other object among many. It trains models that turn an image into an embedding, scores them on the usual datasets, and uses them from the command line or from Python.
 
-Features:
+It continues [Torchreid](https://github.com/KaiyangZhou/deep-person-reid) by Kaiyang Zhou and is developed independently of it.
 
-- end-to-end training and evaluation (CMC and mAP), with softmax and triplet loss
-- training on several datasets at once and cross-dataset evaluation
-- OSNet, OSNet-IBN, OSNet-AIN, ResNet-50, ResNet-50-IBN and PCB models, with ImageNet weights
-- augmentation built on torchvision transforms v2
-- a feature extractor for inference that reuses the evaluation preprocessing
-- multi-GPU training with `torch.nn.DataParallel`
-- TensorBoard logging, ranked-result and activation-map visualization
-- registration of your own datasets
+- **Modern backbones.** Vision transformers and CNNs from [timm](https://github.com/huggingface/pytorch-image-models), such as PE-Core, SigLIP 2 and DINOv3, next to OSNet and ResNet-50. Every backbone works with every head.
+- **Speed.** Mixed precision, normalisation on the GPU and `torch.compile` for training. The library measures [the speed of every config](docs/models.md#speed) and warns if reading images slows a training down.
+- **Your own parts.** A package of yours can add [backbones, heads, losses and datasets](docs/extending.md) without changing the library.
+- **Old weights still work.** [Converted Torchreid models](docs/coming-from-torchreid.md) give the same embeddings as before. Old configs and Python code do not work any more.
 
-A new core is being built, and will replace the training script and the Python API described below. It has its own command, `pi-torchreid`:
+**[Documentation](docs/index.md)** · [Getting started](docs/getting-started.md) · [Datasets](docs/datasets.md) · [Coming from Torchreid](docs/coming-from-torchreid.md) · [Changelog](CHANGELOG.md)
 
-- [timm](https://github.com/huggingface/pytorch-image-models) backbones, including vision transformers, with any head
-- plugins from other packages, checked configs and safe model files
+## Install
+
+With [uv](https://docs.astral.sh/uv/), which also installs Python if needed:
 
 ```bash
-pi-torchreid list recipes                                             # configs that come with the library
-pi-torchreid train --config market1501_pe_core_s16 data.root=reid-data
-pi-torchreid train --resume runs/market1501_pe_core_s16/last.pt       # after an interruption
-pi-torchreid eval --weights runs/market1501_pe_core_s16/model.safetensors data.root=reid-data
-pi-torchreid extract --weights runs/market1501_pe_core_s16/model.safetensors --images crops/ --out features.npz
-```
-
-In a clone, start it with `uv run pi-torchreid`. The recipes are starting points that are not tuned yet. See the [design](docs/design/core-api.md) for how it works and what is still missing.
-
-The [changelog](CHANGELOG.md) lists what changed since Torchreid. Documentation is in [docs/](docs): [how-to guide](docs/user_guide.rst), [datasets](docs/datasets.rst), [evaluation](docs/evaluation.rst) and [model zoo](docs/MODEL_ZOO.md). The [original Torchreid documentation](https://kaiyangzhou.github.io/deep-person-reid/) and [tech report](https://arxiv.org/abs/1910.10093) are useful background, but they describe the original library.
-
-The original OSNet weights are also on [Hugging Face](https://huggingface.co/kaiyangzhou/osnet). [projects/](projects) contains research code built on the library.
-
-
-## Installation
-
-Pi-Torchreid needs Python 3.10 or higher; it is tested on 3.10, 3.11 and 3.12. It needs PyTorch 2.6 or higher. It is not published on PyPI, so install it from GitHub.
-
-### From a clone, with uv (recommended)
-
-[uv](https://github.com/astral-sh/uv) installs the exact versions in `uv.lock`.
-
-```bash
-# Install uv (if not already installed)
-curl -LsSf https://astral.sh/uv/install.sh | sh
-
 git clone https://github.com/ChrsPi/pi-torchreid.git
-cd pi-torchreid/
-
-# Create .venv/ and install the locked dependencies
-uv sync
-
-# Verify installation
-uv run python -c "import pi_torchreid; print(pi_torchreid.__version__)"
+cd pi-torchreid
+uv sync --python 3.12
 ```
 
-On Linux x86_64 the locked PyTorch wheels include CUDA, so a GPU only needs a recent enough NVIDIA driver. For other builds see the [uv PyTorch guide](https://docs.astral.sh/uv/guides/integration/pytorch/).
-
-### As a dependency of another project
+To use the library in your own project instead, with Python 3.10 or newer:
 
 ```bash
-# uv project
-uv add "pi-torchreid @ git+https://github.com/ChrsPi/pi-torchreid"
-
-# pip
 pip install "pi-torchreid @ git+https://github.com/ChrsPi/pi-torchreid"
 ```
 
-This resolves the newest compatible dependencies instead of the locked ones.
+## Train a first model
 
-### Optional dependencies
-
-| Extra | Needed for |
-| :--- | :--- |
-| `cuhk03` | reading the raw CUHK03 dataset |
-| `export` | ONNX export with `tools/export.py` |
-| `dev` | tests and linting |
+Most datasets must be [requested or downloaded by hand](docs/datasets.md). These commands draw a small one and train on it, which takes about ten seconds with a GPU after the pretrained backbone (94 MB) is downloaded:
 
 ```bash
-uv sync --extra cuhk03 --extra export
+uv run python docs/examples/toy_data.py toy-data
+uv run pi-torchreid train --config market1501_pe_core_s16 --run-dir runs/toy \
+  data.root=toy-data train.epochs=3 train.warmup_epochs=1
 ```
 
-### Optional Cython acceleration
-
-Ranking during evaluation has a pure-Python implementation and a faster Cython one. The Cython extension is not built by default. To build it you need a C compiler:
+With the real Market-1501 in `reid-data/`:
 
 ```bash
-PI_TORCHREID_USE_CYTHON=1 uv sync --reinstall-package pi-torchreid
-
-# or, with pip
-PI_TORCHREID_USE_CYTHON=1 pip install .
+uv run pi-torchreid train --config market1501_pe_core_s16
+uv run pi-torchreid eval --weights runs/market1501_pe_core_s16/model.safetensors
 ```
 
-If compiling fails, the installation continues without the extension. Set `PI_TORCHREID_FORCE_EXT=1` as well to get an error instead. In a clone, the build leaves a generated `rank_cy.c` next to `rank_cy.pyx`, and later installs compile that file without needing `PI_TORCHREID_USE_CYTHON`; `PI_TORCHREID_DISABLE_EXT=1` skips the extension.
+`market1501_pe_core_s16` is one of four [recipes](docs/training.md#recipes). They are starting points that are not tuned yet.
 
-### Docker
-
-The [Dockerfile](Dockerfile) installs the locked dependencies, including the CUDA build of PyTorch, and the Cython extension. The host needs Docker with BuildKit and, for GPU use, an NVIDIA driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
-
-```bash
-make build-image
-
-# Interactive shell with all GPUs; reid-data/ and log/ are mounted from the host
-make run
-
-# Other data directory, or no GPU
-make run DATA_DIR=/path/to/reid-data
-make run GPUS=
-
-# Remove this project's container
-make clean
-```
-
-### Linting
-
-This project uses [ruff](https://github.com/astral-sh/ruff) for fast linting and formatting:
-
-```bash
-# Install dev dependencies
-uv sync --extra dev
-
-# Check for linting issues
-uv run ruff check .
-
-# Auto-fix linting issues (where possible)
-uv run ruff check . --fix
-
-# Format code
-uv run ruff format .
-```
-
-### Testing
-
-This project includes a comprehensive test suite with pytest. The test suite covers models, losses, metrics, transforms, data loading, optimizers, and utilities.
-
-```bash
-# Install dev dependencies
-uv sync --extra dev
-
-# Run all tests
-uv run pytest
-
-# Run with coverage report
-uv run pytest --cov=pi_torchreid --cov-report=html
-
-# Run specific test file
-uv run pytest tests/test_models.py
-
-# Run specific test
-uv run pytest tests/test_models.py::TestModelBuilding::test_build_model_invalid_name
-
-# Run with verbose output
-uv run pytest -v
-
-# Run only fast tests (exclude slow benchmarks)
-uv run pytest -m "not slow"
-```
-
-The suite has unit tests, checks that the Cython and Python ranking agree, and mock datasets, so it needs no real data. The Cython tests are skipped when the extension is not built.
-
-### CI/CD
-
-GitHub Actions runs on pushes to `main` and on pull requests that target it:
-
-- **Linting**: ruff checks for code quality and formatting
-- **Testing**: the full test suite on Python 3.10, 3.11 and 3.12, and once more with the oldest supported PyTorch
-- **Packaging**: builds the package with and without the Cython extension, installs it and runs its commands
-
-The repository also uses [Greptile](https://www.greptile.com/) for AI-assisted code reviews. Greptile automatically reviews pull requests when opened, or you can manually trigger a review by commenting `@greptileai` on any PR.
-
-See [docs/CI_CD.md](docs/CI_CD.md) for more details on the CI/CD setup.
-
-## Get started: 30 seconds to Pi-Torchreid
-
-These steps need the Market1501 dataset under `reid-data/`; see [docs/datasets.rst](docs/datasets.rst).
-
-1. Import ``pi_torchreid``
+## Embed images
 
 ```python
+from pathlib import Path
+
 import pi_torchreid
+
+extractor = pi_torchreid.FeatureExtractor("runs/toy/model.safetensors")
+images = sorted(Path("toy-data/market1501/Market-1501-v15.09.15/query").glob("*.jpg"))
+embeddings = extractor(images)  # one row per image
 ```
 
-2. Load data manager
+It also takes PIL images and NumPy arrays, such as the crops of a video frame. For real images of people, [convert a published model](docs/getting-started.md#with-a-model-that-knows-people).
 
-```python
-datamanager = pi_torchreid.data.ImageDataManager(
-    root="reid-data",
-    sources="market1501",
-    targets="market1501",
-    height=256,
-    width=128,
-    batch_size_train=32,
-    batch_size_test=100,
-    transforms=["RandomHorizontalFlip", "random_crop"]
-)
-```
+## What is included
 
-3. Build model, optimizer and lr_scheduler
+| | |
+|---|---|
+| [Backbones](docs/models.md#backbones) | timm models (PE-Core, SigLIP 2, DINOv3, ConvNeXt and others), OSNet, OSNet-IBN, OSNet-AIN, ResNet-50, ResNet-50-IBN |
+| [Heads](docs/models.md#heads) | BNNeck, linear, PCB |
+| [Losses](docs/training.md#losses) | cross-entropy with label smoothing, triplet with hard mining, any weighted sum |
+| [Person datasets](docs/datasets.md#person-datasets) | Market-1501, MSMT17, CUHK01, CUHK02, CUHK03, CUHK-SYSU, GRID, PRID 2011, SenseReID, VIPeR, i-LIDS |
+| [Other datasets](docs/datasets.md#other-objects) | VeRi-CARLA (vehicles), University-1652 (buildings) |
+| [Evaluation](docs/evaluation.md) | CMC, mAP and mINP, cross-dataset tests, re-ranking, robustness tests, pictures of results |
+| [Use](docs/using-a-model.md) | Python, command line, ONNX |
 
-```python
-model = pi_torchreid.models.build_model(
-    name="resnet50",
-    num_classes=datamanager.num_train_pids,
-    loss="softmax",
-    pretrained=True
-)
+Training on several GPUs and video re-identification are not supported.
 
-model = model.cuda()
+## Help and contributing
 
-optimizer = pi_torchreid.optim.build_optimizer(
-    model,
-    optim="adam",
-    lr=0.0003
-)
+Ask questions and report bugs in the [issues](https://github.com/ChrsPi/pi-torchreid/issues). [Contributing](docs/contributing.md) explains how to run the tests and what a pull request needs. The [design](docs/design/core-api.md) explains how the library works and what comes next.
 
-scheduler = pi_torchreid.optim.build_lr_scheduler(
-    optimizer,
-    lr_scheduler="single_step",
-    stepsize=20
-)
-```
+## Credit and licence
 
-4. Build engine
-
-```python
-engine = pi_torchreid.engine.ImageSoftmaxEngine(
-    datamanager,
-    model,
-    optimizer=optimizer,
-    scheduler=scheduler,
-    label_smooth=True
-)
-```
-
-5. Run training and test
-
-```python
-engine.run(
-    save_dir="log/resnet50",
-    max_epoch=60,
-    eval_freq=10,
-    print_freq=10,
-    test_only=False
-)
-```
-
-
-## A unified interface
-
-In "scripts/", we provide a unified interface to train and test a model. See "scripts/main.py" and "scripts/default_config.py" for more details. The folder "configs/" contains some predefined configs which you can use as a starting point.
-
-Below we provide an example to train and test [OSNet (Zhou et al. ICCV'19)](https://arxiv.org/abs/1905.00953). Assume `PATH_TO_DATA` is the directory containing reid datasets. The environmental variable `CUDA_VISIBLE_DEVICES` is omitted, which you need to specify if you have a pool of gpus and want to use a specific set of them.
-
-### Augmentation pipeline (torchvision v2)
-
-Training and test transforms are now built from `pi_torchreid.data.transforms` using a config-driven backend (`aug.backend: torchvision_v2`).
-
-- Basic train-time toggle list: `data.transforms`
-  - Shortcut tokens stay lowercase: `random_crop`, `random_erase`, `random_patch`, `rand_augment`
-  - Torchvision v2 passthrough transforms use PascalCase, e.g. `RandomHorizontalFlip`, `ColorJitter`
-  - Legacy aliases `random_flip` and `color_jitter` are still accepted for migration, but new configs should use the canonical names above
-- Detailed params: `aug.train.<name>.*`
-- Evaluation degradations: `aug.test.*` (`jpeg`, `resolution`, `grayscale`, `rotation`, `gaussian_blur`, `gaussian_noise`, `brightness`, `contrast`)
-
-Behavior details:
-
-- `data.transforms: []` means no stochastic train augmentations (no fallback to `RandomHorizontalFlip`)
-- `aug.disable_stochastic: True` disables all stochastic train transforms, including ones listed in `data.transforms`
-- Normalization uses `data.norm_mean` / `data.norm_std` as final values; these override `aug.normalize.mean` / `aug.normalize.std`
-
-Example override from CLI:
-
-```bash
-uv run python scripts/main.py \
-  --config-file configs/im_osnet_x1_0_softmax_256x128_amsgrad_cosine.yaml \
-  --root $PATH_TO_DATA \
-  aug.disable_stochastic True \
-  data.transforms "[]" \
-  aug.test.jpeg.enabled True \
-  aug.test.jpeg.quality 30
-```
-
-### Conventional setting
-
-To train OSNet on Market1501, do
-
-```bash
-uv run python scripts/main.py \
-  --config-file configs/im_osnet_x1_0_softmax_256x128_amsgrad_cosine.yaml \
-  --transforms RandomHorizontalFlip random_erase \
-  --root $PATH_TO_DATA
-```
-
-
-The config file sets Market1501 as the default dataset. If you wanna use MSMT17, do
-
-```bash
-uv run python scripts/main.py \
-  --config-file configs/im_osnet_x1_0_softmax_256x128_amsgrad_cosine.yaml \
-  -s msmt17 \
-  -t msmt17 \
-  --transforms RandomHorizontalFlip random_erase \
-  --root $PATH_TO_DATA \
-  data.save_dir log/osnet_x1_0_msmt17_softmax_cosinelr
-```
-
-The code will automatically (download and) load the ImageNet pretrained weights. After the training is done, the model will be saved as "log/osnet_x1_0_market1501_softmax_cosinelr/model.pth.tar-250". Under the same folder, you can find the [tensorboard](https://pytorch.org/docs/stable/tensorboard.html) file. To visualize the learning curves using tensorboard, you can run `tensorboard --logdir=log/osnet_x1_0_market1501_softmax_cosinelr` in the terminal and visit `http://localhost:6006/` in your web browser.
-
-Evaluation is automatically performed at the end of training. To run the test again using the trained model, do
-
-```bash
-uv run python scripts/main.py \
-  --config-file configs/im_osnet_x1_0_softmax_256x128_amsgrad_cosine.yaml \
-  --root $PATH_TO_DATA \
-  model.load_weights log/osnet_x1_0_market1501_softmax_cosinelr/model.pth.tar-250 \
-  test.evaluate True
-```
-
-
-### Cross-domain setting
-
-Suppose you wanna train OSNet on MSMT17 and test its performance on Market1501, you can do
-
-```bash
-uv run python scripts/main.py \
-  --config-file configs/im_osnet_x1_0_softmax_256x128_amsgrad.yaml \
-  -s msmt17 \
-  -t market1501 \
-  --transforms RandomHorizontalFlip ColorJitter \
-  --root $PATH_TO_DATA
-```
-
-Here we only test the cross-domain performance. However, if you also want to test the performance on the source dataset, i.e. MSMT17, you can set `-t msmt17 market1501`, which will evaluate the model on the two datasets separately.
-
-Different from the same-domain setting, here we replace `random_erase` with `ColorJitter`. This can improve the generalization performance on the unseen target dataset.
-
-Pretrained models are available in the [Model Zoo](docs/MODEL_ZOO.md).
-
-### Offline feature extraction
-
-`FeatureExtractor` is available from `pi_torchreid.utils` and can reuse the same evaluation preprocessing as `ImageDataManager`.
-
-```python
-from yacs.config import CfgNode as CN
-from pi_torchreid.utils import FeatureExtractor
-
-cfg = CN()
-cfg.data = CN()
-cfg.data.height = 256
-cfg.data.width = 128
-cfg.data.norm_mean = [0.485, 0.456, 0.406]
-cfg.data.norm_std = [0.229, 0.224, 0.225]
-cfg.aug = CN()
-cfg.aug.backend = "torchvision_v2"
-cfg.aug.seed = None
-cfg.aug.disable_stochastic = False
-cfg.aug.test = CN()
-cfg.aug.test.jpeg = CN()
-cfg.aug.test.jpeg.enabled = True
-cfg.aug.test.jpeg.quality = 30
-
-extractor = FeatureExtractor(
-    model_name="osnet_x1_0",
-    model_path="checkpoint.pth.tar",
-    cfg=cfg,
-    device="cuda",
-)
-```
-
-
-## Datasets
-
-Most datasets have to be downloaded by hand, and some of the original download pages are gone. See [docs/datasets.rst](docs/datasets.rst) for the current state of each one.
-
-### Person datasets
-
-- [Market1501](https://www.cv-foundation.org/openaccess/content_iccv_2015/papers/Zheng_Scalable_Person_Re-Identification_ICCV_2015_paper.pdf)
-- [CUHK03](https://www.cv-foundation.org/openaccess/content_cvpr_2014/papers/Li_DeepReID_Deep_Filter_2014_CVPR_paper.pdf)
-- [MSMT17](https://arxiv.org/abs/1711.08565)
-- [VIPeR](http://citeseerx.ist.psu.edu/viewdoc/download?doi=10.1.1.331.7285&rep=rep1&type=pdf)
-- GRID
-- CUHK01
-- [SenseReID](http://openaccess.thecvf.com/content_cvpr_2017/papers/Zhao_Spindle_Net_Person_CVPR_2017_paper.pdf)
-- QMUL-iLIDS
-- [PRID](https://pdfs.semanticscholar.org/4c1b/f0592be3e535faf256c95e27982db9b3d3d3.pdf)
-- CUHK02
-- [CUHK-SYSU](https://arxiv.org/abs/1604.01850) (training only)
-
-### Vehicle datasets
-
-- [VeRi-CARLA](https://github.com/sekilab/VehicleReIdentificationDataset) (synthetic)
-
-### Geo-localization datasets
-
-- [University-1652](https://dl.acm.org/doi/abs/10.1145/3394171.3413896)
-
-
-## Models
-
-### ResNet baselines
-
-- [ResNet-50](https://arxiv.org/abs/1512.03385) (`resnet50`, `resnet50_fc512`)
-- [IBN-Net](https://arxiv.org/abs/1807.09441) (`resnet50_ibn_a`, `resnet50_ibn_b`)
-
-### ReID-specific models
-
-- [PCB](https://arxiv.org/abs/1711.09349)
-- [OSNet](https://arxiv.org/abs/1905.00953)
-- [OSNet-AIN](https://arxiv.org/abs/1910.06827)
-
-
-## Useful links
-
-- [OSNet-IBN1-Lite (test-only code with lite docker container)](https://github.com/RodMech/OSNet-IBN1-Lite)
-- [Deep Learning for Person Re-identification: A Survey and Outlook](https://github.com/mangye16/ReID-Survey)
-
+This library builds on [Torchreid](https://github.com/KaiyangZhou/deep-person-reid) by Kaiyang Zhou and its contributors. OSNet and its published weights come from there. The code has the [MIT licence](LICENSE). Pretrained weights and datasets have [terms of their own](docs/models.md#licences).
 
 ## Citation
 
 If you use this code or the models in your research, please give credit to the following papers:
 
-```bash
+```bibtex
 @article{torchreid,
   title={Torchreid: A Library for Deep Learning Person Re-Identification in Pytorch},
   author={Zhou, Kaiyang and Xiang, Tao},

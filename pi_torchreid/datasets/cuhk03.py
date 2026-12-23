@@ -39,11 +39,12 @@ class CUHK03(Dataset):
             images are both query and gallery. Otherwise use the new protocol of Zhong et
             al., with 767 training and 700 test people, whose only split is 0.
 
-    The classic protocol overrides :meth:`evaluate`: it averages random draws of one gallery
-    image per person, see :func:`~pi_torchreid.evaluation.scoring.single_shot_cmc_and_map`.
+    The classic protocol overrides ``evaluate``: it averages random draws of one gallery
+    image per person, see :func:`~pi_torchreid.evaluation.single_shot_cmc_and_map`.
     The new protocol is scored like other datasets.
 
-    1360 people, 6 cameras; 13164 images.
+    1467 people; 14097 detected or 14096 labelled images. With the new protocol, 7365 training,
+    1400 query and 5332 gallery images are detected, and 7368, 1400 and 5328 labelled.
 
     References:
         - Li et al. DeepReID: Deep Filter Pairing Neural Network for Person

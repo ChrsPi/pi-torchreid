@@ -27,7 +27,7 @@ _SMALL = 32  # pixels that become one in the last layers of most backbones
 class ReIDModel(nn.Module):
     """Returns a :class:`ReIDOutput` with the same fields in train and eval mode.
 
-    ``images`` are ``[B, 3, H, W]``, prepared by :attr:`preprocess`.
+    ``images`` are ``[B, 3, H, W]``, prepared by ``preprocess``.
     """
 
     def __init__(self, backbone: Backbone, head: nn.Module) -> None:

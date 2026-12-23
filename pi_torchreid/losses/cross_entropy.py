@@ -19,7 +19,7 @@ class CrossEntropy(nn.Module):
     Args:
         label_smoothing: from 0 to 1, the share of the target that is spread evenly over all
             individuals.
-        streams: weights, see :func:`~pi_torchreid.losses.streams.over_streams`.
+        streams: weights, see :func:`~pi_torchreid.losses.over_streams`.
 
     Calculated in float32, also if the logits are not.
     """

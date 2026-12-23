@@ -40,7 +40,7 @@ def cmc_and_map(
             camid.
 
     Returns:
-        ``mAP``, then ``rank1``, ``rank5``, ``rank10`` and ``rank20``: the share of queries
+        ``mAP``, then ``rank1``, ``rank5``, ``rank10`` and ``rank20``, each the share of queries
         with a right match among that many first results. Ranks above the size of the gallery
         are left out. Last is ``mINP``, which looks at the right match that is hardest to
         find: the number of right matches divided by the place of the last one, averaged

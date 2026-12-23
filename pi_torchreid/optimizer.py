@@ -19,7 +19,7 @@ def build_optimizer(model: ReIDModel, config: OptimConfig) -> torch.optim.Optimi
     The backbone's groups come first, from ``backbone.param_groups`` with ``backbone_lr``
     and ``layer_decay``. If ``backbone_lr`` is not set, it is ``lr`` times
     ``backbone.relative_lr``: the same for CNNs, and a tenth for ViTs. The head's follow, from
-    :func:`~pi_torchreid.backbones.base.weight_decay_groups` with ``lr``. Every group has two
+    :func:`~pi_torchreid.backbones.weight_decay_groups` with ``lr``. Every group has two
     keys that PyTorch ignores: ``part``, which is ``"backbone"`` or ``"head"``, and
     ``initial_lr``, the rate that :func:`pi_torchreid.schedule.set_learning_rates` scales.
 

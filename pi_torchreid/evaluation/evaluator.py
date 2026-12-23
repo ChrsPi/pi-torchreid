@@ -34,9 +34,9 @@ def evaluate(
     transforms. The preprocessing is the model's own.
 
     For each dataset, it embeds ``query`` and ``gallery``, then calls ``dataset.evaluate``
-    with a function from :func:`~pi_torchreid.evaluation.distance.distance_function`. An
+    with a function from :func:`~pi_torchreid.evaluation.distance_function`. An
     image that is listed more than once is embedded once. It logs the scores, and the number
-    of images embedded per second. Like :func:`~pi_torchreid.evaluation.embedding.embed_images`,
+    of images embedded per second. Like :func:`~pi_torchreid.evaluation.embed_images`,
     it changes nothing that a training run would notice.
 
     Args:

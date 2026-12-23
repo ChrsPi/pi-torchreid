@@ -1,8 +1,9 @@
 IMAGE     ?= pi-torchreid:latest
 CONTAINER ?= pi-torchreid
 DATA_DIR  ?= $(CURDIR)/reid-data
-LOG_DIR   ?= $(CURDIR)/log
-CACHE_DIR ?= $(HOME)/.cache/torch
+RUNS_DIR  ?= $(CURDIR)/runs
+# Pretrained weights, from PyTorch and from Hugging Face.
+CACHE_DIR ?= $(HOME)/.cache
 # GPUs passed to the container. Use "make run GPUS=" on a machine without one.
 GPUS      ?= all
 CMD       ?= bash
@@ -18,14 +19,15 @@ build-image:
 	docker build -t "$(IMAGE)" .
 
 run:
-	mkdir -p "$(DATA_DIR)" "$(LOG_DIR)" "$(CACHE_DIR)"
+	mkdir -p "$(DATA_DIR)" "$(RUNS_DIR)" "$(CACHE_DIR)/torch" "$(CACHE_DIR)/huggingface/hub"
 	docker run --rm -it --name "$(CONTAINER)" \
 		$(if $(strip $(GPUS)),--gpus "$(GPUS)") \
 		--ipc=host \
 		--user "$$(id -u):$$(id -g)" \
 		-v "$(DATA_DIR)":/app/reid-data \
-		-v "$(LOG_DIR)":/app/log \
-		-v "$(CACHE_DIR)":/home/app/.cache/torch \
+		-v "$(RUNS_DIR)":/app/runs \
+		-v "$(CACHE_DIR)/torch":/home/app/.cache/torch \
+		-v "$(CACHE_DIR)/huggingface/hub":/home/app/.cache/huggingface/hub \
 		"$(IMAGE)" $(CMD)
 
 # Only ever touches the container named $(CONTAINER).

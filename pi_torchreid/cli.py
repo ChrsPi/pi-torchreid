@@ -29,6 +29,7 @@ from pi_torchreid.benchmarking import benchmark
 from pi_torchreid.checkpoint import load_model
 from pi_torchreid.config import Config, apply_overrides, load_config, recipe_names
 from pi_torchreid.evaluation import evaluate
+from pi_torchreid.export import export_onnx
 from pi_torchreid.extraction import extract
 from pi_torchreid.legacy import ARCHITECTURES, convert_torchreid
 from pi_torchreid.model import pick_device
@@ -151,6 +152,11 @@ def _extract(args: argparse.Namespace) -> None:
         workers=args.workers,
         precision=args.precision,
     )
+
+
+def _export(args: argparse.Namespace) -> None:
+    model, header = load_model(args.weights)
+    export_onnx(model, args.out, metric=header.metric)
 
 
 def _convert(args: argparse.Namespace) -> None:
@@ -323,6 +329,10 @@ def _parser() -> argparse.ArgumentParser:
     extraction.add_argument(
         "--workers", type=_not_negative, default=8, metavar="N", help="processes that read images (default: 8)"
     )
+
+    export = command("export", _export, "Write a model as an ONNX file, for programs without PyTorch.")
+    _add_weights(export)
+    export.add_argument("--out", type=Path, required=True, metavar="FILE", help=".onnx file to write or replace")
 
     conversion = command("convert", _convert, "Convert an old torchreid checkpoint to a model.safetensors.")
     conversion.add_argument("checkpoint", type=Path, help="the old file, such as model.pth.tar-60")

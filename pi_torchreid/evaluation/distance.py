@@ -27,7 +27,7 @@ def distance_function(
     Args:
         metric: ``"cosine"`` is 1 minus the cosine similarity. ``"euclidean"`` is the
             squared distance, which ranks the same as the distance itself.
-        rerank: apply :func:`~pi_torchreid.evaluation.reranking.rerank` with its default
+        rerank: apply :func:`~pi_torchreid.evaluation.rerank` with its default
             parameters to the images of each call. This compares all of them with each other,
             see there for the memory it needs.
         device: where to calculate, by default on the CPU. The work is done in blocks, so

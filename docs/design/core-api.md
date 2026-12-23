@@ -1,6 +1,6 @@
 # Core API design
 
-Status: approved. Steps 1 to 6 of the [implementation](#implementation-steps) are done.
+Status: approved. Steps 1 to 7 of the [implementation](#implementation-steps) are done.
 
 ## The design in brief
 
@@ -20,7 +20,7 @@ Interfaces, examples and timm statements were tried in a throwaway prototype (ti
 |---|---|
 | Default backbone | PE-Core Small (Apache-2.0, 24M parameters), provisional until step 8 has ReID results. SigLIP2 ViT-B/16 (Apache-2.0, 93M) is the larger, accuracy-first recipe |
 | Configuration | Pydantic replaces yacs. Old YAML files stop working |
-| `projects/` | Deleted in step 7; git history keeps it |
+| `projects/` | Deleted; git history keeps it |
 | ResNet variants | ResNet-50 only: plain, `fc512`, IBN-a and IBN-b |
 | `k_tfm` and `GPU-Re-Ranking/` | Deleted |
 | RMSprop, RAdam, step schedules, domain and dataset samplers | Kept |
@@ -105,7 +105,7 @@ When building a model, the library sends one blank image through the backbone an
 - **Backbone:** `input_size` is `(height, width)`, or `None` for the native size. The base class supplies `param_groups(lr, weight_decay, layer_decay)`; override it to support `layer_decay`, which otherwise raises an error.
 - **Batch:** a dataclass with `images`, `pids`, `camids`, `dsetids` (tensors) and `paths`. In training, pids run from 0 to `num_classes - 1` over all datasets, and no two datasets share a pid, camid or dsetid.
 - **Losses hold no learnable weights.** Classifiers, class centres and prompts belong in the head, so they are always saved and optimised. What a loss keeps between steps without learning it, such as running centres or a memory bank, goes in buffers, which `last.pt` saves.
-- **Transform:** receives and returns an RGB `uint8` tensor `[3, H, W]`, already at the model's input size. Normalisation follows. Any torchvision v2 class name also works without registration, as today. Random numbers come from the global generators, which are seeded for each image.
+- **Transform:** receives and returns an RGB `uint8` tensor `[3, H, W]`, already at the model's input size. Normalisation follows. Any torchvision v2 class name also works without registration. Random numbers come from the global generators, which are seeded for each image.
 - **Dataset:** labels are any whole numbers, and are renumbered for training. The same pid means the same individual in `train`, `query` and `gallery`, so a dataset whose parts are numbered separately adds an offset. `junk_pids` are never trained on; `train_only` marks a dataset without a test set. Building a dataset twice must give the same lists, because it is built separately for training, testing and resuming, so a random split uses a generator of its own with a fixed seed. As a safeguard, the library seeds the global generators for each construction. University-1652 is downloaded from Google Drive if it is missing; any other missing dataset is an error that says which files are expected where.
 - **Training and test data:** a query image that is also trained on is an error, for example with `all_images` or different splits. The gallery may hold training images, because closed-set protocols search them. An image in two training datasets is an error too. Two variants of one dataset, such as CUHK03 detected and labelled, count as different individuals.
 
@@ -185,7 +185,7 @@ Each registry has `register(name)` and `build(name, ...)`. Duplicate names are e
 | `bnneck` (default) | feature after batch norm | 1 | feature before batch norm |
 | `pcb` | normalised parts, joined | 1 per part | same as embedding |
 
-PCB becomes a head over `patches`, so it works with any backbone. Classic PCB is `resnet50` with `last_stride: 1` plus this head, and must match today's PCB in training as well as evaluation. It ships as a maintained recipe.
+PCB becomes a head over `patches`, so it works with any backbone. Classic PCB is `resnet50` with `last_stride: 1` plus this head, and matches torchreid's PCB in training as well as evaluation. It ships as a maintained recipe.
 
 The trainer adds up a weighted list of losses and logs each. By default, `cross_entropy` and `triplet` average over all streams. A method with unequal streams sets group weights:
 
@@ -249,6 +249,7 @@ pi-torchreid train   --config market1501_pe_core_s16 data.root=/data
 pi-torchreid train   --resume runs/my_run/last.pt
 pi-torchreid eval    --weights model.safetensors data.root=/data 'data.test=[msmt17]'
 pi-torchreid extract --weights model.safetensors --images crops/ --out features.npz
+pi-torchreid export  --weights model.safetensors --out model.onnx
 pi-torchreid convert old_pcb.pth --arch pcb_p6 --out model.safetensors
 pi-torchreid benchmark --config market1501_pe_core_s16
 pi-torchreid list    heads
@@ -261,6 +262,7 @@ pi-torchreid list    heads
 | `train` | `train`, `resume` | results, as one line of JSON |
 | `eval` | `evaluate` | results, as one line of JSON |
 | `extract` | `extract` | nothing; the file holds everything |
+| `export` | `export_onnx` | nothing |
 | `convert` | `legacy.convert_torchreid` | nothing |
 | `benchmark` | `benchmark` | the figures, as one line of JSON |
 | `list` | `Registry.names`, `config.recipe_names` | one name per line |
@@ -270,6 +272,7 @@ pi-torchreid list    heads
 - **A shared file does not keep `data.root`,** so `eval` needs it unless the datasets are in `reid-data`.
 - **An override that would change nothing is an error.** `eval` accepts `data.root`, `data.test`, `data.eval_transforms`, `data.workers`, `eval.metric`, `eval.rerank`, `eval.batch_size` and `train.seed`, which seeds random `eval_transforms`. `benchmark` accepts `model` except `init`, `losses`, `optim` except `lr` and `backbone_lr`, and `train.batch_size`, `train.precision`, `train.compile` and `train.trainer`.
 - **`extract`** searches a folder and its subfolders for images, and writes an `.npz` that NumPy reads without pickle: `embeddings` (float32), `paths` relative to the folder, by which the rows are sorted, and `metric`, the distance to compare them with. It calculates in fp32 unless `--precision` says otherwise. The name must end in `.npz`, so that a slip cannot replace the model.
+- **`export`** writes one ONNX file that takes `uint8` RGB images `[B, 3, H, W]` of the model's size, for any `B`, and returns embeddings. Normalisation is inside, so nobody can get it wrong. The metadata holds `size`, `interpolation` and `metric`. It needs the `export` extra and PyTorch 2.8: older exporters fail for many of the models. OpenVINO reads ONNX itself.
 - **`benchmark`** needs no dataset. It times the trainer's own `training_step`, and `embed`, on random images, and takes less than a minute for the models above.
 - **Messages** go to stderr. Those of a training run also go to `train.log` in its folder, from the moment the run starts: until then a mistake in the config leaves no file. A few show only in the first batch, such as a `streams` pattern that fits nothing. Only the command line sets up logging; importing the library does not.
 - **Mistakes** give a message without a traceback and exit code 1, or 2 for wrong arguments. A missing file always counts as one. Another error does if its type stands for wrong input, and a `raise` statement in this library gave its message, or in a component that refused its options while it was built. All else is a defect and keeps its traceback, such as a layer that gets a wrong shape, or Python's own `TypeError` for `None + 1`.
@@ -282,6 +285,15 @@ The backbone creates `Preprocess(size, mean, std, interpolation)`. Training, eva
 A worker process decodes and resizes an image and applies the transforms, all in `uint8`. The batch is normalised on the device.
 
 We resize the whole crop and ignore timm's `crop_pct`, since trimming an already tight crop loses information.
+
+**`FeatureExtractor`** is the same for programs, such as trackers that embed the crops of each video frame:
+
+```python
+extractor = pi_torchreid.FeatureExtractor("model.safetensors")   # or a ReIDModel
+embeddings = extractor([frame[y1:y2, x1:x2] for x1, y1, x2, y2 in boxes])   # float32 [N, D], on the CPU
+```
+
+It takes one image or a list, as paths, PIL images or `uint8` RGB arrays `[H, W, 3]`, or a `uint8` RGB batch `[B, 3, H, W]` that already has the model's size. Embeddings equal those of evaluation.
 
 ## Training and evaluation
 
@@ -300,16 +312,16 @@ A run's folder holds `config.yaml` (every value filled in), `last.pt` (written a
 - **A loss that is not finite stops the run** before weights change, and weights that are not finite are never saved to `last.pt`. The check does not make the GPU wait. Only `fp16` does, because it reads the loss scale at each step.
 - **Another trainer** can subclass `Trainer` and replace single steps, such as `start_epoch`, `compute_losses` or `log`. `benchmark` replaces `load_data` and `build_loader`, to time the rest without a dataset.
 - **Loss precision:** the model runs under autocast; losses run outside it and get float32 values.
-- **Evaluation runs in full precision**, as today, and leaves the training state untouched. It first gives back the GPU memory that PyTorch keeps for training steps, which it may need.
+- **Evaluation runs in full precision** and leaves the training state untouched. It first gives back the GPU memory that PyTorch keeps for training steps, which it may need.
 - **Files are replaced, never overwritten:** `config.yaml`, `last.pt` and `model.safetensors` each appear only once complete, so a full disk or a killed process leaves the previous one.
 - **Metrics** are logged against finished epochs, including images per second and the share of time spent waiting for data.
 
 ## Optimiser
 
-- `optim.name` is any `torch.optim` class whose step needs no closure, and extra keys go to its constructor. `RAdam` sets `decoupled_weight_decay=True`, which matches the old hand-written version.
+- `optim.name` is any `torch.optim` class whose step needs no closure, and extra keys go to its constructor. `RAdam` sets `decoupled_weight_decay=True`, which matches torchreid's own version.
 - The head uses `lr`; the backbone uses `backbone_lr`, reduced for earlier layers by `layer_decay`. Without `backbone_lr`, a CNN uses `lr` and a ViT a tenth of it: a backbone states this as `relative_lr`. See below.
 - `backbone_lr: 0` keeps the backbone's weights, but its batch-norm statistics still follow the images. `freeze_backbone_epochs` stops both.
-- Biases, normalisation weights, and position and class tokens get no weight decay. In the old code they did.
+- Biases, normalisation weights, and position and class tokens get no weight decay. In torchreid they did.
 - Warmup and cosine or step decay scale all groups together, except for the warmup of a backbone that was frozen. The factor is set at every step and is a plain function of the progress of the run, so there is no scheduler to save.
 - Triplet distances stay in float32 under mixed precision.
 
@@ -344,11 +356,11 @@ At the full rate the ViT depends on the seed; one seed was still 0.11 behind ano
 
 The backbone licence comes from the backbone's `licence` attribute. The weights licence starts empty and must be set before we publish. DINOv3 models print a licence notice: Meta requires derivative works to be shared under its agreement, with a copy included.
 
-**Old torchreid weights.** `load_torchreid(path, arch="pcb_p6")` returns a normal `ReIDModel`. It covers every model we keep: all OSNet variants, `resnet50`, `resnet50_fc512`, `resnet50_ibn_a`, `resnet50_ibn_b`, `pcb_p4` and `pcb_p6`. It uses today's safe loader, moves `classifier.*` (and PCB's `conv5.*`) to the head and the rest to the backbone, and fails on any mismatch. For OSNet, a prototype loaded 13 files (nine ImageNet, four public MSMT17) with embeddings bit-identical to the current code on CPU. The implementation is bit-identical for all fifteen models, in eval and train mode; no public PCB or IBN ResNet ReID files were found to try.
+**Old torchreid weights.** `load_torchreid(path, arch="pcb_p6")` returns a normal `ReIDModel`. It covers every model we keep: all OSNet variants, `resnet50`, `resnet50_fc512`, `resnet50_ibn_a`, `resnet50_ibn_b`, `pcb_p4` and `pcb_p6`. It loads nothing but weights, so a file cannot run code, moves `classifier.*` (and PCB's `conv5.*`) to the head and the rest to the backbone, and fails on any mismatch. For OSNet, a prototype loaded 13 files (nine ImageNet, four public MSMT17) with embeddings bit-identical to those of torchreid's code on a CPU. The implementation was bit-identical for all fifteen models, in eval and train mode, as long as both were in this repository. Since then, tests compare it with saved results of torchreid's models. No public PCB or IBN ResNet ReID files were found to try.
 
-Old files record neither preprocessing nor metric. The loader and `convert` therefore accept input size, mean, std and metric. They default to today's settings (256x128, ImageNet values, Euclidean) and print what was assumed.
+Old files record neither preprocessing nor metric. The loader and `convert` therefore accept input size, mean, std and metric. They default to torchreid's settings (256x128, ImageNet values, Euclidean) and print what was assumed.
 
-## Today's features: kept or removed
+## Features of torchreid: kept or removed
 
 | Feature | Outcome |
 |---|---|
@@ -358,25 +370,30 @@ Old files record neither preprocessing nor metric. The loader and `convert` ther
 | Test-time degradations | Kept: `data.eval_transforms`, using the same transforms |
 | `random_crop` | Changed: it now cuts at a random place. The old one always cut the same central part of tall images |
 | Ranked-result images | Kept as a Python function: `evaluation.save_ranked_images` |
+| Activation maps | Kept as a Python function: `evaluation.save_activation_maps`. For backbones with a class token, it shows how similar each patch is to that. The old sum of squares marked the background there, for a PE-Core model trained on VeRi-CARLA |
+| `FeatureExtractor` | Kept, rewritten: all preprocessing comes from the model |
+| ONNX export | Kept: `pi-torchreid export`. OpenVINO and TFLite conversion needed abandoned packages and are removed |
 | Downloading datasets | Kept only from Google Drive or over HTTPS, which leaves University-1652. The other four used plain HTTP, where anybody on the way could send another file; an archive put in place by hand is still extracted |
 | Adam/AMSGrad, SGD, RMSprop, RAdam | Kept: PyTorch's own optimisers, by name; our `radam.py` is deleted |
 | Domain and dataset samplers | Kept: `data.sampler` |
 | Step schedules | Kept: classic ResNet and PCB recipes use them |
 | Old OSNet, ResNet-50/IBN and PCB weights | Kept: `load_torchreid` |
-| Repeated augmentation (`k_tfm`), `GPU-Re-Ranking/` | Removed |
+| Repeated augmentation (`k_tfm`), `GPU-Re-Ranking/`, `projects/` | Removed |
+| Cython extension for ranking | Removed: scoring is fast without it, so the package needs no compiler |
+| `tools/compute_mean_std.py`, `tools/parse_test_res.py` | Removed: the backbone states its preprocessing, and results are JSON |
 | Old config files and import paths | Removed |
 
 ## Implementation steps
 
-Each step is one reviewable change that keeps tests passing. New code sits beside the old until step 7, when `scripts/`, `configs/`, yacs, `projects/` and the two loss-specific engines go away.
+Each step is one reviewable change that keeps tests passing. Step 7 deleted torchreid's code, which had stayed beside the new one until then.
 
 | # | Step | Accepted when |
 |---|---|---|
 | 1 | Registries, plugin loading, config, `Preprocess`, output types, `ReIDModel` | A separately installed test plugin works; misspelt keys fail |
-| 2 | Heads, OSNet and ResNet | Every head runs on every OSNet width; same fields in train and eval; PCB and ResNet outputs match today's in train and eval |
-| 3 | Checkpoints and `load_torchreid` | embeddings identical to today's for every kept model, including ReID-trained checkpoints; save and load is exact; fine-tuning accepts a new identity count |
+| 2 | Heads, OSNet and ResNet | Every head runs on every OSNet width; same fields in train and eval; PCB and ResNet outputs match torchreid's in train and eval |
+| 3 | Checkpoints and `load_torchreid` | embeddings identical to torchreid's for every kept model, including ReID-trained checkpoints; save and load is exact; fine-tuning accepts a new identity count |
 | 4 | timm adapter | All four families pass at 256x128 and a square size with all heads; real weights load; Swin and Hiera are rejected |
-| 5 | Datasets, transforms, losses, optimiser, `Trainer`, `evaluate` | Per-layer rates checked; OSNet, ResNet-50 and PCB metrics match today's; a per-source protocol works on toy data; a resumed run matches an uninterrupted one; time spent waiting for data is logged |
+| 5 | Datasets, transforms, losses, optimiser, `Trainer`, `evaluate` | Per-layer rates checked; OSNet, ResNet-50 and PCB metrics match torchreid's; a per-source protocol works on toy data; a resumed run matches an uninterrupted one; time spent waiting for data is logged |
 | 6 | Command line | Installed wheel, outside the repo, trains, resumes, evaluates, extracts and benchmarks |
 | 7 | Move `FeatureExtractor`, tools and docs, with a documentation site for GitHub Pages; delete the old path | No yacs or old engine left; the site builds without warnings; full suite passes |
 | 8 | Market1501 and MSMT17 recipes, including classic ResNet-50 and PCB; compare Apache backbones | One command reproduces each result; accuracy and speed reported together; default backbone confirmed |
@@ -387,6 +404,6 @@ CLIP-ReID and an FM-ReID-style head follow, as examples of adding methods.
 ## Left out on purpose
 
 - **Video, DukeMTMC and text encoders** are not in v1.0.
-- **Multi-GPU:** `DataParallel` goes. The trainer calls only `model(images)` and computes losses outside it, as PyTorch's distributed wrapper needs. Samplers will need a distributed version. Heads that ignore `pooled` leave some backbone weights unused, so the wrapper will need `find_unused_parameters=True`.
+- **Multi-GPU:** `DataParallel` is gone. The trainer calls only `model(images)` and computes losses outside it, as PyTorch's distributed wrapper needs. Samplers will need a distributed version. Heads that ignore `pooled` leave some backbone weights unused, so the wrapper will need `find_unused_parameters=True`.
 - **MLflow:** metrics go through one `log(epoch, values)` method, with TensorBoard first.
 - **Registries for optimisers and samplers:** none until there is a real need. PyTorch's optimisers and the four built-in samplers are chosen by name.
