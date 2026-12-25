@@ -24,6 +24,7 @@ Interfaces, examples and timm statements were tried in a throwaway prototype (ti
 | ResNet variants | ResNet-50 only: plain, `fc512`, IBN-a and IBN-b |
 | `k_tfm` and `GPU-Re-Ranking/` | Deleted |
 | RMSprop, RAdam, step schedules, domain and dataset samplers | Kept |
+| Datasets for tuning and comparing | RandPerson (rendered people), WildlifeReID-10k (photos of animals) and VeRi-CARLA (rendered vehicles), because everybody can get them. Market-1501 has no official source any more, and MSMT17 and VeRi-776 come only on request. Their results could not be repeated by most readers. The library still reads the first two |
 | Version number | 2.0.0 for the first release, because this library continues torchreid 1.4.0, but programs written for that do not run on it. 2.0.0b1 until then |
 | Licence of published weights | Open, to settle before 2.0.0 |
 
@@ -397,8 +398,8 @@ Each step is one reviewable change that keeps tests passing. Step 7 deleted torc
 | 5 | Datasets, transforms, losses, optimiser, `Trainer`, `evaluate` | Per-layer rates checked; OSNet, ResNet-50 and PCB metrics match torchreid's; a per-source protocol works on toy data; a resumed run matches an uninterrupted one; time spent waiting for data is logged |
 | 6 | Command line | Installed wheel, outside the repo, trains, resumes, evaluates, extracts and benchmarks |
 | 7 | Move `FeatureExtractor`, tools and docs, with a documentation site for GitHub Pages; delete the old path | No yacs or old engine left; the site builds without warnings; full suite passes |
-| 8 | Market1501 and MSMT17 recipes, including classic ResNet-50 and PCB; compare Apache backbones | One command reproduces each result; accuracy and speed reported together; default backbone confirmed |
-| 9 | VeRi-776, WildlifeReID-10k and cross-dataset results | Protocols and licences checked against their sources; published as in step 8 |
+| 8 | Add RandPerson and WildlifeReID-10k; recipes tuned on them and VeRi-CARLA, including classic ResNet-50 and PCB; compare Apache backbones | Protocols and licences checked against their sources; test splits that we define are fixed and published; one command reproduces each result; accuracy and speed reported together; default backbone confirmed |
+| 9 | Cross-dataset results | Published as in step 8 |
 | 10 | Release 2.0.0 | A last check of the whole library, with whatever it brings up; licence of published weights settled; Docker image tried; documentation site live |
 
 CLIP-ReID and an FM-ReID-style head follow, as examples of adding methods.
