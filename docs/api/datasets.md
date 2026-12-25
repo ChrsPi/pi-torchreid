@@ -27,6 +27,8 @@
 ## Built-in datasets
 
 ```{eval-rst}
+.. autoclass:: pi_torchreid.datasets.abo.ABO
+   :no-members:
 .. autoclass:: pi_torchreid.datasets.vric.VRIC
    :no-members:
 .. autoclass:: pi_torchreid.datasets.market1501.Market1501

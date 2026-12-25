@@ -69,7 +69,7 @@ It also takes PIL images and NumPy arrays, such as the crops of a video frame. F
 | [Backbones](docs/models.md#backbones) | timm models (PE-Core, SigLIP 2, DINOv3, ConvNeXt and others), OSNet, OSNet-IBN, OSNet-AIN, ResNet-50, ResNet-50-IBN |
 | [Heads](docs/models.md#heads) | BNNeck, linear, PCB |
 | [Losses](docs/training.md#losses) | cross-entropy with label smoothing, triplet with hard mining, any weighted sum |
-| [Vehicles, buildings and more](docs/datasets.md#vehicles-buildings-and-other-objects) | VRIC and VeRi-CARLA (vehicles), University-1652 (buildings) |
+| [Vehicles, buildings and more](docs/datasets.md#vehicles-buildings-and-other-objects) | Amazon Berkeley Objects (products), VRIC and VeRi-CARLA (vehicles), University-1652 (buildings) |
 | [Person datasets](docs/datasets.md#person-datasets) | RandPerson, Market-1501, MSMT17, CUHK01, CUHK02, CUHK03, CUHK-SYSU, GRID, PRID 2011, SenseReID, VIPeR, i-LIDS |
 | [Evaluation](docs/evaluation.md) | CMC, mAP and mINP, cross-dataset tests, re-ranking, robustness tests, pictures of results |
 | [Use](docs/using-a-model.md) | Python, command line, ONNX |

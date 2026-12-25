@@ -3,10 +3,10 @@
 Each module registers its dataset in ``DATASETS`` when imported here, and nothing is read
 until a dataset is built. All of them:
 
-- read files below ``root`` as described in their class. If they are missing, RandPerson,
-  University-1652 and VRIC are downloaded from Google Drive, and any other raises a ``FileNotFoundError`` that names
+- read files below ``root`` as described in their class. If they are missing, ABO,
+  RandPerson, University-1652 and VRIC are downloaded, and any other raises a ``FileNotFoundError`` that names
   what is expected where, and where to get it. An archive put there by hand is extracted for
-  CUHK01, GRID, i-LIDS, Market-1501, RandPerson, University-1652, VIPeR
+  ABO, CUHK01, GRID, i-LIDS, Market-1501, RandPerson, University-1652, VIPeR
   and VRIC;
 - keep the original pids, adding an offset where parts were numbered separately;
 - count cameras from 0;
@@ -17,6 +17,7 @@ until a dataset is built. All of them:
 """
 
 from pi_torchreid.datasets import (
+    abo,
     cuhk01,
     cuhk02,
     cuhk03,

@@ -17,6 +17,7 @@ The library hosts no dataset. These are the original sources, checked in Decembe
 
 | `name` | Shows | Source |
 |---|---|---|
+| [`abo`](#amazon-berkeley-objects) | products | [project page](https://amazon-berkeley-objects.s3.amazonaws.com/index.html) |
 | [`vric`](#vric) | vehicles | [project page](https://qmul-vric.github.io/) |
 | [`randperson`](#randperson) | people, rendered | [project page](https://github.com/VideoObjectSearch/RandPerson) |
 | [`market1501`](#market-1501) | people | gone: the domain of the project page is for sale |
@@ -33,11 +34,33 @@ The library hosts no dataset. These are the original sources, checked in Decembe
 | [`veri_carla`](#veri-carla) | vehicles, simulated | [project page](https://github.com/sekilab/VehicleReIdentificationDataset) |
 | [`university1652`](#university-1652) | buildings from the air | [project page](https://github.com/layumi/University1652-Baseline) |
 
-The library can extract an archive that you put next to the folder it belongs in: `Market-1501-v15.09.15.zip`, `CUHK01.zip`, `underground_reid.zip`, `VIPeR.v1.0.zip`, `i-LIDS_Pedestrian.tgz`, `randperson_subset.tar.gz`, `University-Release.zip` and `VRIC.zip`. Only VRIC, RandPerson and University-1652 are downloaded if they are missing.
+The library can extract an archive that you put next to the folder it belongs in: `abo-images-small.tar`, `Market-1501-v15.09.15.zip`, `CUHK01.zip`, `underground_reid.zip`, `VIPeR.v1.0.zip`, `i-LIDS_Pedestrian.tgz`, `randperson_subset.tar.gz`, `University-Release.zip` and `VRIC.zip`. Only ABO, VRIC, RandPerson and University-1652 are downloaded if they are missing.
 
-The easiest to start with are VRIC for vehicles and RandPerson for people. Everybody can get them, and RandPerson shows no real people.
+The easiest to start with are ABO for products, VRIC for vehicles and RandPerson for people. Everybody can get them, and RandPerson shows no real people.
 
 ## Vehicles, buildings and other objects
+
+### Amazon Berkeley Objects
+
+Furniture, lamps, bags and other products in photos of a shop: from several sides, in a room, and close-ups of the material. [Paper](https://arxiv.org/abs/2110.06199)
+
+```text
+reid-data/abo/
+    abo-mvr.csv.xz
+    images/small/
+```
+
+If they are missing, the library downloads the split (4 MB) and the images (3.3 GB) from the authors' server. The images have the licence CC BY 4.0.
+
+This is the official split, without its rendered images:
+
+| | Products | Images |
+|---|---|---|
+| training | 49,066 | 187,912 |
+| validation, with `validation: true` | 854 | 4707 |
+| test | 836 | 4313 |
+
+Each image of the test is a query, and all the others are its gallery. The paper does not say what is in its gallery, so its results cannot be compared directly. Choose your settings with `test: [{name: abo, validation: true}]`, and use the test products only for the final result.
 
 ### VRIC
 

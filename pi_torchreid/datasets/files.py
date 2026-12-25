@@ -4,6 +4,7 @@ from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 import gzip
 import logging
+import lzma
 from pathlib import Path
 import re
 import tarfile
@@ -17,6 +18,7 @@ __all__ = [
     "OLD_DEFAULT_SEED",
     "check_flag",
     "check_split",
+    "download",
     "extract_dataset",
     "fill_at_once",
     "parse_names",
@@ -88,8 +90,7 @@ def extract_dataset(
     If the archive is missing too, it is downloaded from ``url``. It is kept after that.
 
     Args:
-        url: a file on Google Drive. There are none with plain HTTP, where anybody on the way
-            could send another file.
+        url: see :func:`download`.
         source: which files are expected where, and where to get them, for error messages.
         inner_folder: the archive holds a folder of the same name, and anything else in it is
             dropped. Otherwise everything in it goes into ``folder``.
@@ -100,7 +101,7 @@ def extract_dataset(
     if not archive.is_file():
         if url is None:
             raise FileNotFoundError(f"There is neither {folder} nor {archive}. {source}")
-        _download(url, archive, source)
+        download(url, archive, source)
 
     logger.info("Extracting %s", archive)
     with fill_at_once(folder) as unfinished:
@@ -124,20 +125,31 @@ def _extract(archive: Path, folder: Path) -> None:
         file.extractall(folder, filter="data")
 
 
-def _download(url: str, archive: Path, source: str) -> None:
-    logger.info("Downloading %s to %s", url, archive)
-    archive.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=archive.parent, prefix="unfinished-") as temporary:
-        unfinished = Path(temporary) / archive.name
+def download(url: str, file: Path, source: str) -> None:
+    """Downloads an archive, or a table in the format xz. ``file`` appears only once it is complete.
+
+    Args:
+        url: a file on Google Drive or another server with HTTPS. With plain HTTP, anybody on the
+            way could send another file.
+        source: see :func:`extract_dataset`.
+    """
+    logger.info("Downloading %s to %s", url, file)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=file.parent, prefix="unfinished-") as temporary:
+        unfinished = Path(temporary) / file.name
         try:
             import gdown
 
             gdown.download(url, str(unfinished), quiet=False)
             # A server that lost the file often answers with a web page.
-            if not zipfile.is_zipfile(unfinished) and not tarfile.is_tarfile(unfinished):
+            if file.suffix == ".xz":
+                with lzma.open(unfinished) as table:
+                    while table.read(1 << 20):
+                        pass
+            elif not zipfile.is_zipfile(unfinished) and not tarfile.is_tarfile(unfinished):
                 raise ValueError("what the server sent is not an archive")
         except Exception as error:
             raise FileNotFoundError(
-                f"There is no {archive}, and downloading it from {url} failed: {error or type(error).__name__}. {source}"
+                f"There is no {file}, and downloading it from {url} failed: {error or type(error).__name__}. {source}"
             ) from error
-        unfinished.replace(archive)
+        unfinished.replace(file)

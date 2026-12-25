@@ -4,6 +4,7 @@ from collections import defaultdict
 import glob
 import gzip
 import json
+import lzma
 from pathlib import Path
 import random
 import re
@@ -144,6 +145,20 @@ def make_veri_carla(root):
         touch(root / f"image_{folder}", *names, "not-an-image.jpg")
 
 
+def make_abo(root):
+    parts = {"train": (0, 1, 1, 7), "val-target": (20, 20, 21, 21), "test-target": (30, 30, 30, 31, 31)}
+    rows = [
+        (part, pid, f"{i:02x}/{part[:2]}{i}.{'png' if i == 2 else 'jpg'}")
+        for part, ids in parts.items()
+        for i, pid in enumerate(ids)
+    ]
+    touch(root / "abo" / "images" / "small", *(path for _, _, path in rows))
+    lines = ["split_set,class_id,group_id,image_id,image_type,path,meta"]
+    lines += [f"{part},{pid},G,x,image,{path},B:main" for part, pid, path in rows]
+    lines += ["train,1,G,y,render,train/B/render/0/render_1.jpg,", "test-query,30,G,z,render,train/B/render_2.jpg,"]
+    (root / "abo" / "abo-mvr.csv.xz").write_bytes(lzma.compress("\r\n".join(lines).encode()))
+
+
 def make_vric(root):
     for part, vehicles, frames in (("train", (7, 30), (1, 2, 3)), ("probe", (4, 9), (8,)), ("gallery", (4, 9), (9,))):
         rows = [(f"MVI_20011_{pid:03d}_img{n:05d}.jpg", pid, 119 + n % 2) for pid in vehicles for n in frames]
@@ -236,6 +251,8 @@ MAKERS = {name.removeprefix("make_"): make for name, make in list(globals().item
 
 # One use of each dataset, or more if options change the lists.
 CASES = [
+    ("abo", {}),
+    ("abo", {"validation": True}),
     ("market1501", {}),
     ("market1501", {"distractors": True}),
     ("msmt17", {}),
@@ -300,7 +317,7 @@ def test_lists_and_splits_stay_the_same(tmp_path, case):
     """Otherwise results could no longer be compared with earlier ones, nor runs be resumed.
 
     The saved lists were compared with those of torchreid: the same images, individuals, cameras
-    and random splits. RandPerson and VRIC are not in torchreid. The exceptions are intended. SenseReID has no training images, CUHK-SYSU no
+    and random splits. ABO, RandPerson and VRIC are not in torchreid. The exceptions are intended. SenseReID has no training images, CUHK-SYSU no
     dummy query, and in University-1652 not every image has a camera of its own.
     """
     name, options = CASES[CASE_IDS.index(case)]
@@ -598,7 +615,7 @@ def test_nothing_is_asked_from_other_servers(tmp_path, monkeypatch):
 
     monkeypatch.setattr(socket.socket, "connect", refuse)
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
-    for name in sorted(MAKERS.keys() - {"randperson", "university1652", "vric"}):  # they come from Google Drive
+    for name in sorted(MAKERS.keys() - {"abo", "randperson", "university1652", "vric"}):  # they come with HTTPS
         with pytest.raises(FileNotFoundError, match=r"(?s)is expected in.*docs/datasets\.md"):
             build(name, tmp_path / "typo")
     assert not (tmp_path / "typo").exists()
@@ -655,6 +672,38 @@ def test_cuhk01_is_extracted_from_an_archive_put_there_by_hand(tmp_path):
     make_cuhk01(tmp_path / "source")
     pack(tmp_path / "source" / "cuhk01", tmp_path / "root" / "cuhk01" / "CUHK01.zip")
     assert len(build("cuhk01", tmp_path / "root").train) == 20
+
+
+def test_abo_is_downloaded_with_its_table(tmp_path, monkeypatch):
+    make_abo(tmp_path / "source")
+    requests = []
+
+    def send(url, path, quiet=None):
+        requests.append(url)
+        if url.endswith(".tar"):
+            with tarfile.open(path, "w") as file:
+                file.add(tmp_path / "source" / "abo" / "images", "images")
+        else:
+            table = (tmp_path / "source" / "abo" / "abo-mvr.csv.xz").read_bytes()
+            Path(path).write_bytes(table if len(requests) > 1 else table[:-9])
+
+    monkeypatch.setattr(gdown, "download", send)
+    with pytest.raises(FileNotFoundError, match="abo-mvr.csv.xz, and downloading it from https.*is expected in"):
+        build("abo", tmp_path / "root")
+    assert contents(tmp_path / "root") == ["abo"], "an incomplete table is not kept"
+    assert_same_lists("abo", tmp_path / "root", tmp_path / "source")
+    assert all(url.startswith("https://") for url in requests)
+    assert len(requests) == 3
+
+
+def test_a_query_of_abo_does_not_find_itself(tmp_path):
+    make_abo(tmp_path)
+    dataset = build("abo", tmp_path)
+    pids, camids = (torch.tensor([item[i] for item in dataset.query]) for i in (1, 2))
+    images = EmbeddingSet(torch.eye(5), pids, camids, torch.zeros(5, dtype=torch.long))
+    # A distance of 0 to itself, and else to the images of the other product.
+    distances = torch.where(pids[:, None] == pids, 3.0, 2.0).fill_diagonal_(0)
+    assert dataset.evaluate(images, images, lambda query, gallery: distances)["rank1"] == 0
 
 
 def test_vric_is_extracted_from_an_archive_without_a_folder(tmp_path):
