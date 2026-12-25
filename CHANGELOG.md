@@ -22,6 +22,7 @@ The library was rewritten, as described in the [design](docs/design/core-api.md)
 
 ### Changed
 
+- Python 3.11 to 3.14 are supported. Python 3.10, which gets no security updates any more, is not.
 - PyTorch 2.6 is the oldest supported version. The Docker image is built with uv.
 - Weights of the models that were kept still load, also those trained for re-identification.
 - Vision transformers learn at a tenth of the learning rate by default, biases and normalisation weights get no weight decay, `random_crop` cuts at a random place, and training on test queries is an error.

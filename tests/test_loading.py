@@ -138,12 +138,13 @@ def test_workers_live_as_long_as_the_loader(items):
     assert processes(loader.epoch(1)) == first
 
 
+def fail(image):
+    raise ValueError("broken")
+
+
 @pytest.mark.parametrize("fails", [False, True])
 def test_workers_stop_at_once_when_the_loader_is_part_of_a_cycle(items, fails):
     """A trainer often is, and PyTorch would then wait 5 seconds for every worker."""
-
-    def fail(image):
-        raise ValueError("broken")
 
     def use_loader():
         trainer = {"loader": training_loader(items, 1, fail if fails else random_colours)}

@@ -23,7 +23,7 @@ cd pi-torchreid
 uv sync --python 3.12
 ```
 
-To use the library in your own project instead, with Python 3.10 or newer:
+To use the library in your own project instead, with Python 3.11 or newer:
 
 ```bash
 pip install "pi-torchreid @ git+https://github.com/ChrsPi/pi-torchreid"
