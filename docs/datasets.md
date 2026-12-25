@@ -17,6 +17,7 @@ The library hosts no dataset. These are the original sources, checked in Decembe
 
 | `name` | Shows | Source |
 |---|---|---|
+| [`vric`](#vric) | vehicles | [project page](https://qmul-vric.github.io/) |
 | [`randperson`](#randperson) | people, rendered | [project page](https://github.com/VideoObjectSearch/RandPerson) |
 | [`market1501`](#market-1501) | people | gone: the domain of the project page is for sale |
 | [`msmt17`](#msmt17) | people | [on request](https://www.pkuvmc.com/dataset.html), with a signed agreement |
@@ -32,9 +33,53 @@ The library hosts no dataset. These are the original sources, checked in Decembe
 | [`veri_carla`](#veri-carla) | vehicles, simulated | [project page](https://github.com/sekilab/VehicleReIdentificationDataset) |
 | [`university1652`](#university-1652) | buildings from the air | [project page](https://github.com/layumi/University1652-Baseline) |
 
-The library can extract an archive that you put next to the folder it belongs in: `Market-1501-v15.09.15.zip`, `CUHK01.zip`, `underground_reid.zip`, `VIPeR.v1.0.zip`, `i-LIDS_Pedestrian.tgz` and `University-Release.zip`. Only RandPerson and University-1652 are downloaded if they are missing.
+The library can extract an archive that you put next to the folder it belongs in: `Market-1501-v15.09.15.zip`, `CUHK01.zip`, `underground_reid.zip`, `VIPeR.v1.0.zip`, `i-LIDS_Pedestrian.tgz`, `randperson_subset.tar.gz`, `University-Release.zip` and `VRIC.zip`. Only VRIC, RandPerson and University-1652 are downloaded if they are missing.
 
-The easiest to start with is RandPerson: everybody can get it, it shows no real people, and it is large enough to compare models.
+The easiest to start with are VRIC for vehicles and RandPerson for people. Everybody can get them, and RandPerson shows no real people.
+
+## Vehicles, buildings and other objects
+
+### VRIC
+
+Vehicles in real traffic cameras, often small, blurred or half hidden. 2811 training and 2811 test vehicles; 54,808 training, 2811 query and 2811 gallery images. [Paper](https://arxiv.org/abs/1809.09409)
+
+```text
+reid-data/vric/VRIC/
+    train_images/
+    probe_images/
+    gallery_images/
+    vric_train.txt
+    vric_probe.txt
+    vric_gallery.txt
+```
+
+If the folder is missing, the library downloads the archive (131 MB) from the authors' Google Drive. Each test vehicle has exactly one right answer in the gallery. The dataset is for research only and must not be passed on.
+
+### VeRi-CARLA
+
+600 training and 50 test vehicles from a simulator; 50,949 training, 424 query and 3823 gallery images. Unlike the others, it has no folder of its own:
+
+```text
+reid-data/
+    image_train/
+    image_query/
+    image_gallery/
+```
+
+File names are a time, a number and the vehicle, as in `20220710050044_3_44.jpg`. The project page calls the number a camera. As in torchreid, the library counts only two cameras for each date, one for even and one for odd numbers.
+
+### University-1652
+
+1652 buildings of 72 universities, seen by drone and satellite: 701 for training, 37,855 query images of 701 others, and 951 gallery images. [Paper](https://arxiv.org/abs/2002.12186)
+
+```text
+reid-data/university1652/University-Release/
+    train/
+    test/query_drone/
+    test/gallery_satellite/
+```
+
+The authors ask you to [request the dataset](https://github.com/layumi/University1652-Baseline/blob/master/Request.md). If the folder is missing, the library downloads the archive (8.6 GB) from their Google Drive.
 
 ## Person datasets
 
@@ -186,34 +231,6 @@ reid-data/ilids/i-LIDS_Pedestrian/Persons/
 ```
 
 [Evaluation](evaluation.md#splits) says how the splits are used.
-
-## Other objects
-
-### VeRi-CARLA
-
-600 training and 50 test vehicles from a simulator; 50,949 training, 424 query and 3823 gallery images. Unlike the others, it has no folder of its own:
-
-```text
-reid-data/
-    image_train/
-    image_query/
-    image_gallery/
-```
-
-File names are a time, a number and the vehicle, as in `20220710050044_3_44.jpg`. The project page calls the number a camera. As in torchreid, the library counts only two cameras for each date, one for even and one for odd numbers.
-
-### University-1652
-
-1652 buildings of 72 universities, seen by drone and satellite: 701 for training, 37,855 query images of 701 others, and 951 gallery images. [Paper](https://arxiv.org/abs/2002.12186)
-
-```text
-reid-data/university1652/University-Release/
-    train/
-    test/query_drone/
-    test/gallery_satellite/
-```
-
-The authors ask you to [request the dataset](https://github.com/layumi/University1652-Baseline/blob/master/Request.md). If the folder is missing, the library downloads the archive (8.6 GB) from their Google Drive.
 
 ## A dataset of your own
 

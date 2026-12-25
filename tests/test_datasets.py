@@ -144,6 +144,14 @@ def make_veri_carla(root):
         touch(root / f"image_{folder}", *names, "not-an-image.jpg")
 
 
+def make_vric(root):
+    for part, vehicles, frames in (("train", (7, 30), (1, 2, 3)), ("probe", (4, 9), (8,)), ("gallery", (4, 9), (9,))):
+        rows = [(f"MVI_20011_{pid:03d}_img{n:05d}.jpg", pid, 119 + n % 2) for pid in vehicles for n in frames]
+        touch(root / "vric" / "VRIC" / f"{part}_images", *(name for name, _, _ in rows))
+        lines = "".join(f"{name} {pid} {camera}\n" for name, pid, camera in rows)
+        (root / "vric" / "VRIC" / f"vric_{part}.txt").write_text(lines)
+
+
 def make_viper(root):
     for camera in "ab":
         names = (f"{pid:03d}_{45 if camera == 'a' else 90}.bmp" for pid in range(0, 33, 3))
@@ -248,6 +256,7 @@ CASES = [
     ("university1652", {}),
     ("veri_carla", {}),
     *(("viper", {"split": split}) for split in (0, 1, 19)),
+    ("vric", {}),
 ]
 CASE_IDS = [f"{name}-{'-'.join(map(str, options.values()))}" for name, options in CASES]
 
@@ -291,7 +300,7 @@ def test_lists_and_splits_stay_the_same(tmp_path, case):
     """Otherwise results could no longer be compared with earlier ones, nor runs be resumed.
 
     The saved lists were compared with those of torchreid: the same images, individuals, cameras
-    and random splits. RandPerson is not in torchreid. The exceptions are intended. SenseReID has no training images, CUHK-SYSU no
+    and random splits. RandPerson and VRIC are not in torchreid. The exceptions are intended. SenseReID has no training images, CUHK-SYSU no
     dummy query, and in University-1652 not every image has a camera of its own.
     """
     name, options = CASES[CASE_IDS.index(case)]
@@ -589,7 +598,7 @@ def test_nothing_is_asked_from_other_servers(tmp_path, monkeypatch):
 
     monkeypatch.setattr(socket.socket, "connect", refuse)
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
-    for name in sorted(MAKERS.keys() - {"randperson", "university1652"}):  # they come from Google Drive
+    for name in sorted(MAKERS.keys() - {"randperson", "university1652", "vric"}):  # they come from Google Drive
         with pytest.raises(FileNotFoundError, match=r"(?s)is expected in.*docs/datasets\.md"):
             build(name, tmp_path / "typo")
     assert not (tmp_path / "typo").exists()
@@ -646,6 +655,12 @@ def test_cuhk01_is_extracted_from_an_archive_put_there_by_hand(tmp_path):
     make_cuhk01(tmp_path / "source")
     pack(tmp_path / "source" / "cuhk01", tmp_path / "root" / "cuhk01" / "CUHK01.zip")
     assert len(build("cuhk01", tmp_path / "root").train) == 20
+
+
+def test_vric_is_extracted_from_an_archive_without_a_folder(tmp_path):
+    make_vric(tmp_path / "source")
+    pack(tmp_path / "source" / "vric" / "VRIC", tmp_path / "root" / "vric" / "VRIC.zip")
+    assert_same_lists("vric", tmp_path / "root", tmp_path / "source")
 
 
 @pytest.mark.parametrize("archive", ["Data.zip", "Data.tgz"])

@@ -80,16 +80,19 @@ def fill_at_once(folder: Path) -> Iterator[Path]:
                 raise
 
 
-def extract_dataset(folder: Path, archive_name: str, *, url: str | None = None, source: str) -> None:
+def extract_dataset(
+    folder: Path, archive_name: str, *, url: str | None = None, source: str, inner_folder: bool = True
+) -> None:
     """Makes sure that ``folder`` exists, if need be from the archive beside it.
 
-    The archive must hold a folder of the same name; anything else in it is dropped. If it is
-    missing too, it is downloaded from ``url``. It is kept after that.
+    If the archive is missing too, it is downloaded from ``url``. It is kept after that.
 
     Args:
         url: a file on Google Drive. There are none with plain HTTP, where anybody on the way
             could send another file.
         source: which files are expected where, and where to get them, for error messages.
+        inner_folder: the archive holds a folder of the same name, and anything else in it is
+            dropped. Otherwise everything in it goes into ``folder``.
     """
     if folder.is_dir():
         return
@@ -102,7 +105,7 @@ def extract_dataset(folder: Path, archive_name: str, *, url: str | None = None, 
     logger.info("Extracting %s", archive)
     with fill_at_once(folder) as unfinished:
         try:
-            _extract(archive, unfinished.parent)
+            _extract(archive, unfinished.parent if inner_folder else unfinished)
         except (zipfile.BadZipFile, tarfile.TarError, gzip.BadGzipFile, zlib.error, EOFError) as error:
             retry = "Delete it to download it again, or replace it." if url else "Replace it."
             raise ValueError(f"{archive} is damaged or unsafe: {error}. {retry}") from error
