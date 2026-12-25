@@ -46,7 +46,7 @@ uv run pi-torchreid train --config market1501_pe_core_s16
 uv run pi-torchreid eval --weights runs/market1501_pe_core_s16/model.safetensors
 ```
 
-`market1501_pe_core_s16` is one of four [recipes](docs/training.md#recipes). They are starting points that are not tuned yet.
+`market1501_pe_core_s16` is one of four [recipes](docs/training.md#recipes). They are starting points that are not tuned yet: version 2.0.0 is still in development, and defaults can change until its release.
 
 ## Embed images
 

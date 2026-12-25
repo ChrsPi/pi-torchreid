@@ -1140,7 +1140,6 @@ wheels = [
 
 [[package]]
 name = "pi-torchreid"
-version = "1.4.0"
 source = { editable = "." }
 dependencies = [
     { name = "gdown" },

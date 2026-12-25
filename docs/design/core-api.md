@@ -1,6 +1,6 @@
 # Core API design
 
-Status: approved. Steps 1 to 7 of the [implementation](#implementation-steps) are done.
+Status: approved. Steps 1 to 7 of the [implementation](#implementation-steps) are done. The version is 2.0.0b1 until all steps are.
 
 ## The design in brief
 
@@ -24,7 +24,8 @@ Interfaces, examples and timm statements were tried in a throwaway prototype (ti
 | ResNet variants | ResNet-50 only: plain, `fc512`, IBN-a and IBN-b |
 | `k_tfm` and `GPU-Re-Ranking/` | Deleted |
 | RMSprop, RAdam, step schedules, domain and dataset samplers | Kept |
-| Licence of published weights; version number | Open, to settle before the first release |
+| Version number | 2.0.0 for the first release, because this library continues torchreid 1.4.0, but programs written for that do not run on it. 2.0.0b1 until then |
+| Licence of published weights | Open, to settle before 2.0.0 |
 
 ## Speed
 
@@ -398,12 +399,13 @@ Each step is one reviewable change that keeps tests passing. Step 7 deleted torc
 | 7 | Move `FeatureExtractor`, tools and docs, with a documentation site for GitHub Pages; delete the old path | No yacs or old engine left; the site builds without warnings; full suite passes |
 | 8 | Market1501 and MSMT17 recipes, including classic ResNet-50 and PCB; compare Apache backbones | One command reproduces each result; accuracy and speed reported together; default backbone confirmed |
 | 9 | VeRi-776, WildlifeReID-10k and cross-dataset results | Protocols and licences checked against their sources; published as in step 8 |
+| 10 | Release 2.0.0 | A last check of the whole library, with whatever it brings up; licence of published weights settled; Docker image tried; documentation site live |
 
 CLIP-ReID and an FM-ReID-style head follow, as examples of adding methods.
 
 ## Left out on purpose
 
-- **Video, DukeMTMC and text encoders** are not in v1.0.
+- **Video, DukeMTMC and text encoders** are not in 2.0.
 - **Multi-GPU:** `DataParallel` is gone. The trainer calls only `model(images)` and computes losses outside it, as PyTorch's distributed wrapper needs. Samplers will need a distributed version. Heads that ignore `pooled` leave some backbone weights unused, so the wrapper will need `find_unused_parameters=True`.
 - **MLflow:** metrics go through one `log(epoch, values)` method, with TensorBoard first.
 - **Registries for optimisers and samplers:** none until there is a real need. PyTorch's optimisers and the four built-in samplers are chosen by name.
