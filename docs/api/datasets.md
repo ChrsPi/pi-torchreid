@@ -45,6 +45,8 @@
    :no-members:
 .. autoclass:: pi_torchreid.datasets.sensereid.SenseReID
    :no-members:
+.. autoclass:: pi_torchreid.datasets.randperson.RandPerson
+   :no-members:
 .. autoclass:: pi_torchreid.datasets.viper.VIPeR
    :no-members:
 .. autoclass:: pi_torchreid.datasets.ilids.ILIDS

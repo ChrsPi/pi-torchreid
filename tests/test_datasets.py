@@ -108,6 +108,17 @@ def make_prid(root):
     touch(folder / "cam_b", *(f"person_{pid:04d}.png" for pid in range(1, 750)))
 
 
+def make_randperson(root):
+    names = [
+        f"{pid:06d}_s{scene:02d}_c{camera:02d}_f{7 * pid + frame:06d}.jpg"
+        for pid in (0, 99, 100, 199, 200, 205, 299, 300, 303, 399, 400, 7999)
+        for scene, camera in ((0, 0), (0, 1), (3, 1), (9, 0), (10, 0), (10, 3))
+        for frame in (24, 36)
+    ]
+    touch(root / "randperson" / "randperson_subset" / "randperson_subset", *names)
+    touch(root / "randperson" / "randperson_subset", "randperson_subset_point.txt")
+
+
 def make_sensereid(root):
     folder = root / "sensereid" / "SenseReID"
     touch(folder / "test_probe", *(f"{pid:05d}_{n}.jpg" for pid in (3, 8) for n in (0, 1)))
@@ -231,6 +242,8 @@ CASES = [
     *(("grid", {"split": split}) for split in (0, 9)),
     *(("ilids", {"split": split}) for split in (0, 4, 9)),
     *(("prid", {"split": split}) for split in (0, 9)),
+    ("randperson", {}),
+    ("randperson", {"validation": True}),
     ("sensereid", {}),
     ("university1652", {}),
     ("veri_carla", {}),
@@ -278,7 +291,7 @@ def test_lists_and_splits_stay_the_same(tmp_path, case):
     """Otherwise results could no longer be compared with earlier ones, nor runs be resumed.
 
     The saved lists were compared with those of torchreid: the same images, individuals, cameras
-    and random splits. The exceptions are intended. SenseReID has no training images, CUHK-SYSU no
+    and random splits. RandPerson is not in torchreid. The exceptions are intended. SenseReID has no training images, CUHK-SYSU no
     dummy query, and in University-1652 not every image has a camera of its own.
     """
     name, options = CASES[CASE_IDS.index(case)]
@@ -397,6 +410,20 @@ def test_ilids_with_other_images_is_an_error(tmp_path):
     touch(tmp_path / "ilids" / "i-LIDS_Pedestrian" / "Persons", "0001005.jpg")
     with pytest.raises(ValueError, match="476 images of 119 people, got 477 of 119"):
         build("ilids", tmp_path)
+
+
+def test_randperson_tunes_and_tests_on_different_people(tmp_path):
+    make_randperson(tmp_path)
+    test, validation = (build("randperson", tmp_path, validation=choice) for choice in (False, True))
+    assert test.train == validation.train
+    assert {pid for _, pid, _, _ in test.train} == {0, 99, 100, 199, 400}
+    assert {pid for _, pid, _, _ in validation.gallery} == {200, 205, 299}
+    assert {pid for _, pid, _, _ in test.gallery} == {300, 303, 399, 7999}
+    assert len({camid for _, _, camid, _ in test.gallery}) == 6
+    images = [item for item in relative(test.all_images(), tmp_path) if item[1] == 303]
+    assert [item for item in relative(test.query, tmp_path) if item[1] == 303] == [images[7]]  # 303 % 8
+    with pytest.raises(ValueError, match="validation must be true or false, got 'yes'"):
+        build("randperson", tmp_path, validation="yes")
 
 
 def test_veri_carla_warns_once_and_ignores_other_files(tmp_path, caplog):
@@ -562,7 +589,7 @@ def test_nothing_is_asked_from_other_servers(tmp_path, monkeypatch):
 
     monkeypatch.setattr(socket.socket, "connect", refuse)
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
-    for name in sorted(MAKERS.keys() - {"university1652"}):
+    for name in sorted(MAKERS.keys() - {"randperson", "university1652"}):  # they come from Google Drive
         with pytest.raises(FileNotFoundError, match=r"(?s)is expected in.*docs/datasets\.md"):
             build(name, tmp_path / "typo")
     assert not (tmp_path / "typo").exists()

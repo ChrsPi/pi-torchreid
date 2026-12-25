@@ -17,6 +17,7 @@ The library hosts no dataset. These are the original sources, checked in Decembe
 
 | `name` | Shows | Source |
 |---|---|---|
+| [`randperson`](#randperson) | people, rendered | [project page](https://github.com/VideoObjectSearch/RandPerson) |
 | [`market1501`](#market-1501) | people | gone: the domain of the project page is for sale |
 | [`msmt17`](#msmt17) | people | [on request](https://www.pkuvmc.com/dataset.html), with a signed agreement |
 | [`cuhk03`](#cuhk03) | people | [project page](http://www.ee.cuhk.edu.hk/~xgwang/CUHK_identification.html), which answered "no access from here" |
@@ -31,9 +32,31 @@ The library hosts no dataset. These are the original sources, checked in Decembe
 | [`veri_carla`](#veri-carla) | vehicles, simulated | [project page](https://github.com/sekilab/VehicleReIdentificationDataset) |
 | [`university1652`](#university-1652) | buildings from the air | [project page](https://github.com/layumi/University1652-Baseline) |
 
-The library can extract an archive that you put next to the folder it belongs in: `Market-1501-v15.09.15.zip`, `CUHK01.zip`, `underground_reid.zip`, `VIPeR.v1.0.zip`, `i-LIDS_Pedestrian.tgz` and `University-Release.zip`. Only University-1652 is downloaded if it is missing.
+The library can extract an archive that you put next to the folder it belongs in: `Market-1501-v15.09.15.zip`, `CUHK01.zip`, `underground_reid.zip`, `VIPeR.v1.0.zip`, `i-LIDS_Pedestrian.tgz` and `University-Release.zip`. Only RandPerson and University-1652 are downloaded if they are missing.
+
+The easiest to start with is RandPerson: everybody can get it, it shows no real people, and it is large enough to compare models.
 
 ## Person datasets
+
+### RandPerson
+
+8000 rendered people, 19 cameras in 11 scenes; 132,145 images. This is the subset that the authors trained on. [Paper](https://arxiv.org/abs/2006.12774)
+
+```text
+reid-data/randperson/randperson_subset/randperson_subset/
+```
+
+If the folder is missing, the library downloads the archive (1.4 GB) from the authors' Google Drive.
+
+The authors tested on other datasets, so there is no official test set. **This split is our own**:
+
+| | People | Images |
+|---|---|---|
+| training | 4000 | 66,015 |
+| validation, with `validation: true` | 2000 | 4132 query, 28,866 gallery |
+| test | 2000 | 4115 query, 29,017 gallery |
+
+Choose your settings with `test: [{name: randperson, validation: true}]`, and use the test people only for the final result. The [reference](api/datasets.md) says how the images are divided. The project has the Apache-2.0 licence.
 
 ### Market-1501
 
