@@ -50,7 +50,7 @@ reid-data/abo/
     images/small/
 ```
 
-If they are missing, the library downloads the split (4 MB) and the images (3.3 GB) from the authors' server. The images have the licence CC BY 4.0.
+If they are missing, the library downloads the split (4 MB) and the images (3.3 GB) from the authors' server. The images have the licence CC BY 4.0: credit Amazon.com for the images, and the authors for the dataset.
 
 This is the official split, without its rendered images:
 
@@ -60,7 +60,7 @@ This is the official split, without its rendered images:
 | validation, with `validation: true` | 854 | 4707 |
 | test | 836 | 4313 |
 
-Each image of the test is a query, and all the others are its gallery. The paper does not say what is in its gallery, so its results cannot be compared directly. Choose your settings with `test: [{name: abo, validation: true}]`, and use the test products only for the final result.
+Each image of the test is a query, and all the others are its gallery. The 18 test and 9 validation products with a single image are not scored. The paper does not say what is in its gallery, so its results cannot be compared directly. Choose your settings with `test: [{name: abo, validation: true}]`, and use the test products only for the final result.
 
 ### VRIC
 
@@ -76,7 +76,19 @@ reid-data/vric/VRIC/
     vric_gallery.txt
 ```
 
-If the folder is missing, the library downloads the archive (131 MB) from the authors' Google Drive. Each test vehicle has exactly one right answer in the gallery. The dataset is for research only and must not be passed on.
+If the folder is missing, the library downloads the archive (131 MB) from the authors' Google Drive. Each test vehicle has exactly one right answer in the gallery.
+
+There is no official validation set. To choose settings, hold out some of the training vehicles, with the option in both lists:
+
+```yaml
+data:
+  train: [{name: vric, validation: true}]
+  test: [{name: vric, validation: true}]
+```
+
+This trains on 2281 vehicles with 43,989 images, and tests on 530 others with 5427 query and 530 gallery images. The library refuses a config with the option only in `test`, because it would train on the queries.
+
+The dataset is for research only. It must not be used commercially or passed on, and its licence is that of [UA-DETRAC](https://arxiv.org/abs/1511.04136), from which the images come.
 
 ### VeRi-CARLA
 

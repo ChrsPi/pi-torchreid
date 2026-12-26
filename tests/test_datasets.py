@@ -160,7 +160,11 @@ def make_abo(root):
 
 
 def make_vric(root):
-    for part, vehicles, frames in (("train", (7, 30), (1, 2, 3)), ("probe", (4, 9), (8,)), ("gallery", (4, 9), (9,))):
+    for part, vehicles, frames in (
+        ("train", range(30, 37), (1, 2, 3)),
+        ("probe", (4, 9), (8,)),
+        ("gallery", (4, 9), (9,)),
+    ):
         rows = [(f"MVI_20011_{pid:03d}_img{n:05d}.jpg", pid, 119 + n % 2) for pid in vehicles for n in frames]
         touch(root / "vric" / "VRIC" / f"{part}_images", *(name for name, _, _ in rows))
         lines = "".join(f"{name} {pid} {camera}\n" for name, pid, camera in rows)
@@ -274,6 +278,7 @@ CASES = [
     ("veri_carla", {}),
     *(("viper", {"split": split}) for split in (0, 1, 19)),
     ("vric", {}),
+    ("vric", {"validation": True}),
 ]
 CASE_IDS = [f"{name}-{'-'.join(map(str, options.values()))}" for name, options in CASES]
 
@@ -450,6 +455,37 @@ def test_randperson_tunes_and_tests_on_different_people(tmp_path):
     assert [item for item in relative(test.query, tmp_path) if item[1] == 303] == [images[7]]  # 303 % 8
     with pytest.raises(ValueError, match="validation must be true or false, got 'yes'"):
         build("randperson", tmp_path, validation="yes")
+
+
+def test_vric_holds_out_training_vehicles(tmp_path):
+    make_vric(tmp_path)
+    all_items = build("vric", tmp_path).train
+    dataset = build("vric", tmp_path, validation=True)
+    assert {pid for _, pid, _, _ in dataset.train} == {31, 32, 33, 34, 36}
+    # Frames 1 and 3 are seen by one camera, and frame 2 by the other.
+    labels = [
+        [(Path(path).name[-6:-4], pid, camid) for path, pid, camid, _ in x] for x in (dataset.query, dataset.gallery)
+    ]
+    assert labels == [[("02", 30, 118), ("01", 35, 119), ("03", 35, 119)], [("03", 30, 119), ("02", 35, 118)]]
+    assert set(dataset.train) | set(dataset.query) | set(dataset.gallery) < set(all_items)
+
+    config = DataConfig(root=str(tmp_path), train=["vric"], test=[{"name": "vric", "validation": True}])
+    with pytest.raises(ValueError, match="quer"):  # the held-out vehicles would be trained on
+        check_test_images(load_training_data(config), load_test_datasets(config))
+
+
+@pytest.mark.parametrize(("name", "folder"), [("abo", "abo/images/small"), ("vric", "vric/VRIC/probe_images")])
+def test_missing_images_are_noticed_before_training(tmp_path, name, folder):
+    MAKERS[name](tmp_path)
+    (tmp_path / folder).rename(tmp_path / "elsewhere")
+    with pytest.raises(FileNotFoundError, match=rf"There is no .*{folder}\..* is expected in"):
+        build(name, tmp_path)
+
+
+def test_all_images_of_abo_include_every_part(tmp_path):
+    make_abo(tmp_path)
+    for validation in (False, True):
+        assert len(set(build("abo", tmp_path, validation=validation).all_images())) == 13
 
 
 def test_veri_carla_warns_once_and_ignores_other_files(tmp_path, caplog):
