@@ -65,4 +65,5 @@ def _hold_out(items: list[Item]) -> tuple[list[Item], list[Item], list[Item]]:
         asked, searched = (near, far) if number % 2 == 0 else (far, near)
         query += asked
         gallery.append(searched[len(searched) // 2])
-    return [item for item in items if item[1] not in set(held_out)], query, gallery
+    excluded = set(held_out)
+    return [item for item in items if item[1] not in excluded], query, gallery

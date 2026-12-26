@@ -742,10 +742,26 @@ def test_a_query_of_abo_does_not_find_itself(tmp_path):
     assert dataset.evaluate(images, images, lambda query, gallery: distances)["rank1"] == 0
 
 
-def test_vric_is_extracted_from_an_archive_without_a_folder(tmp_path):
-    make_vric(tmp_path / "source")
-    pack(tmp_path / "source" / "vric" / "VRIC", tmp_path / "root" / "vric" / "VRIC.zip")
-    assert_same_lists("vric", tmp_path / "root", tmp_path / "source")
+@pytest.mark.parametrize(
+    ("name", "folder", "archive"),
+    [("randperson", "randperson", "randperson_subset.tar.gz"), ("vric", "vric/VRIC", "VRIC.zip")],
+)
+def test_first_use_downloads_and_extracts(tmp_path, monkeypatch, name, folder, archive):
+    """The archive of RandPerson has two folders inside each other, and that of VRIC none."""
+    MAKERS[name](tmp_path / "source")
+    pack(tmp_path / "source" / folder, tmp_path / archive)
+    urls = []
+
+    def send(url, path, quiet=None):
+        urls.append(url)
+        Path(path).write_bytes((tmp_path / archive).read_bytes())
+
+    monkeypatch.setattr(gdown, "download", send)
+    for _ in range(2):  # the second time, everything is there
+        assert_same_lists(name, tmp_path / "root", tmp_path / "source")
+    assert len(urls) == 1
+    assert urls[0].startswith("https://drive.google.com/")
+    assert (tmp_path / "root" / name / archive).is_file()
 
 
 @pytest.mark.parametrize("archive", ["Data.zip", "Data.tgz"])
