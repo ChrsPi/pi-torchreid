@@ -27,6 +27,10 @@
 ## Built-in datasets
 
 ```{eval-rst}
+.. autoclass:: pi_torchreid.datasets.abo.ABO
+   :no-members:
+.. autoclass:: pi_torchreid.datasets.vric.VRIC
+   :no-members:
 .. autoclass:: pi_torchreid.datasets.market1501.Market1501
    :no-members:
 .. autoclass:: pi_torchreid.datasets.msmt17.MSMT17
@@ -44,6 +48,8 @@
 .. autoclass:: pi_torchreid.datasets.prid.PRID
    :no-members:
 .. autoclass:: pi_torchreid.datasets.sensereid.SenseReID
+   :no-members:
+.. autoclass:: pi_torchreid.datasets.randperson.RandPerson
    :no-members:
 .. autoclass:: pi_torchreid.datasets.viper.VIPeR
    :no-members:

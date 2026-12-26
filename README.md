@@ -11,7 +11,7 @@ It continues [Torchreid](https://github.com/KaiyangZhou/deep-person-reid) by Kai
 - **Your own parts.** A package of yours can add [backbones, heads, losses and datasets](docs/extending.md) without changing the library.
 - **Old weights still work.** [Converted Torchreid models](docs/coming-from-torchreid.md) give the same embeddings as before. Old configs and Python code do not work any more.
 
-**[Documentation](docs/index.md)** · [Getting started](docs/getting-started.md) · [Datasets](docs/datasets.md) · [Coming from Torchreid](docs/coming-from-torchreid.md) · [Changelog](CHANGELOG.md)
+**[Documentation](https://chrspi.github.io/pi-torchreid/)** · [Getting started](docs/getting-started.md) · [Datasets](docs/datasets.md) · [Coming from Torchreid](docs/coming-from-torchreid.md) · [Changelog](CHANGELOG.md)
 
 ## Install
 
@@ -46,7 +46,7 @@ uv run pi-torchreid train --config market1501_pe_core_s16
 uv run pi-torchreid eval --weights runs/market1501_pe_core_s16/model.safetensors
 ```
 
-`market1501_pe_core_s16` is one of four [recipes](docs/training.md#recipes). They are starting points that are not tuned yet.
+`market1501_pe_core_s16` is one of four [recipes](docs/training.md#recipes). They are starting points that are not tuned yet: version 2.0.0 is still in development, and defaults can change until its release.
 
 ## Embed images
 
@@ -69,8 +69,8 @@ It also takes PIL images and NumPy arrays, such as the crops of a video frame. F
 | [Backbones](docs/models.md#backbones) | timm models (PE-Core, SigLIP 2, DINOv3, ConvNeXt and others), OSNet, OSNet-IBN, OSNet-AIN, ResNet-50, ResNet-50-IBN |
 | [Heads](docs/models.md#heads) | BNNeck, linear, PCB |
 | [Losses](docs/training.md#losses) | cross-entropy with label smoothing, triplet with hard mining, any weighted sum |
-| [Person datasets](docs/datasets.md#person-datasets) | Market-1501, MSMT17, CUHK01, CUHK02, CUHK03, CUHK-SYSU, GRID, PRID 2011, SenseReID, VIPeR, i-LIDS |
-| [Other datasets](docs/datasets.md#other-objects) | VeRi-CARLA (vehicles), University-1652 (buildings) |
+| [Vehicles, buildings and more](docs/datasets.md#vehicles-buildings-and-other-objects) | Amazon Berkeley Objects (products), VRIC and VeRi-CARLA (vehicles), University-1652 (buildings) |
+| [Person datasets](docs/datasets.md#person-datasets) | RandPerson, Market-1501, MSMT17, CUHK01, CUHK02, CUHK03, CUHK-SYSU, GRID, PRID 2011, SenseReID, VIPeR, i-LIDS |
 | [Evaluation](docs/evaluation.md) | CMC, mAP and mINP, cross-dataset tests, re-ranking, robustness tests, pictures of results |
 | [Use](docs/using-a-model.md) | Python, command line, ONNX |
 

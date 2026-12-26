@@ -1,8 +1,10 @@
 # Changelog
 
-What changed in Pi-Torchreid since it split off from [Torchreid](https://github.com/KaiyangZhou/deep-person-reid) 1.4.0 in January 2026, newest first. Earlier changes, and who contributed them, are in its release notes and in the git history. There has been no release since, and the version number is still Torchreid's, so entries are grouped by month.
+What changed in Pi-Torchreid since it split off from [Torchreid](https://github.com/KaiyangZhou/deep-person-reid) 1.4.0 in January 2026, newest first. Earlier changes, and who contributed them, are in its release notes and in the git history.
 
-## December 2026
+## 2.0.0, in development
+
+The version number is 2.0.0b1 until the release. Until then, defaults and recipes can still change.
 
 The library was rewritten, as described in the [design](docs/design/core-api.md). Python programs, commands and configs written for the old code no longer work, but its weights do: `pi-torchreid convert` turns them into the new file format. [Coming from Torchreid](docs/coming-from-torchreid.md) lists what replaces what.
 
@@ -18,12 +20,18 @@ The library was rewritten, as described in the [design](docs/design/core-api.md)
 - **Activation maps** for CNNs and vision transformers, without OpenCV: `evaluation.save_activation_maps`.
 - **`model.safetensors`** for sharing models. The file holds the config, preprocessing and results, leaves out local paths and cannot run code.
 - **Faster training and evaluation:** images are normalised on the GPU, evaluation skips the classifiers, and scoring needs far less memory and no compiled extension.
-- **New documentation** in [docs/](docs/index.md), which can also be built as a website. Tests run its examples.
+- **Transforms** of torchvision's v2 can be used by their names.
+- **The datasets Amazon Berkeley Objects (products), VRIC and VeRi-CARLA (vehicles) and RandPerson (rendered people).** Everybody can get them.
+- **New documentation** with [a website](https://chrspi.github.io/pi-torchreid/). Tests run its examples.
+- **Tests** of the whole library, which run with the linter for every pull request, and type hints in the public API.
 
 ### Changed
 
+- The package is called `pi_torchreid`, not `torchreid`.
 - Python 3.11 to 3.14 are supported. Python 3.10, which gets no security updates any more, is not.
-- PyTorch 2.6 is the oldest supported version. The Docker image is built with uv.
+- PyTorch 2.6 is the oldest supported version, and NumPy 2 is needed.
+- uv installs the library and builds the Docker image.
+- Messages are logged instead of printed.
 - Weights of the models that were kept still load, also those trained for re-identification.
 - Vision transformers learn at a tenth of the learning rate by default, biases and normalisation weights get no weight decay, `random_crop` cuts at a random place, and training on test queries is an error.
 - No dataset is downloaded over plain HTTP any more, so Market-1501, VIPeR, GRID and i-LIDS must be put in place by hand.
@@ -44,18 +52,3 @@ The library was rewritten, as described in the [design](docs/design/core-api.md)
 ### Fixed
 
 - Download and extraction of University-1652.
-
-## March 2026
-
-- The package is now called `pi_torchreid`.
-- Augmentation is built on torchvision's v2 transforms, and any of them can be used by its name.
-- Added the VeRi-CARLA dataset.
-- `FeatureExtractor` can use the same preprocessing as evaluation.
-- The Cython extension is optional.
-
-## January 2026
-
-- Support for NumPy 2, current PyTorch and Python 3.10 or higher.
-- Installation with uv, and linting and formatting with ruff.
-- A test suite, run on every pull request together with the linter.
-- Logging instead of printing, and type hints in the public API.

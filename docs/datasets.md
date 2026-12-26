@@ -17,6 +17,9 @@ The library hosts no dataset. These are the original sources, checked in Decembe
 
 | `name` | Shows | Source |
 |---|---|---|
+| [`abo`](#amazon-berkeley-objects) | products | [project page](https://amazon-berkeley-objects.s3.amazonaws.com/index.html) |
+| [`vric`](#vric) | vehicles | [project page](https://qmul-vric.github.io/) |
+| [`randperson`](#randperson) | people, rendered | [project page](https://github.com/VideoObjectSearch/RandPerson) |
 | [`market1501`](#market-1501) | people | gone: the domain of the project page is for sale |
 | [`msmt17`](#msmt17) | people | [on request](https://www.pkuvmc.com/dataset.html), with a signed agreement |
 | [`cuhk03`](#cuhk03) | people | [project page](http://www.ee.cuhk.edu.hk/~xgwang/CUHK_identification.html), which answered "no access from here" |
@@ -31,9 +34,109 @@ The library hosts no dataset. These are the original sources, checked in Decembe
 | [`veri_carla`](#veri-carla) | vehicles, simulated | [project page](https://github.com/sekilab/VehicleReIdentificationDataset) |
 | [`university1652`](#university-1652) | buildings from the air | [project page](https://github.com/layumi/University1652-Baseline) |
 
-The library can extract an archive that you put next to the folder it belongs in: `Market-1501-v15.09.15.zip`, `CUHK01.zip`, `underground_reid.zip`, `VIPeR.v1.0.zip`, `i-LIDS_Pedestrian.tgz` and `University-Release.zip`. Only University-1652 is downloaded if it is missing.
+The library can extract an archive that you put next to the folder it belongs in: `abo-images-small.tar`, `Market-1501-v15.09.15.zip`, `CUHK01.zip`, `underground_reid.zip`, `VIPeR.v1.0.zip`, `i-LIDS_Pedestrian.tgz`, `randperson_subset.tar.gz`, `University-Release.zip` and `VRIC.zip`. Only ABO, VRIC, RandPerson and University-1652 are downloaded if they are missing.
+
+The easiest to start with are ABO for products, VRIC for vehicles and RandPerson for people. Everybody can get them, and RandPerson shows no real people.
+
+## Vehicles, buildings and other objects
+
+### Amazon Berkeley Objects
+
+Furniture, lamps, bags and other products in photos of a shop: from several sides, in a room, and close-ups of the material. [Paper](https://arxiv.org/abs/2110.06199)
+
+```text
+reid-data/abo/
+    abo-mvr.csv.xz
+    images/small/
+```
+
+If they are missing, the library downloads the split (4 MB) and the images (3.3 GB) from the authors' server. The images have the licence CC BY 4.0: credit Amazon.com for the images, and the authors for the dataset.
+
+This is the official split, without its rendered images:
+
+| | Products | Images |
+|---|---|---|
+| training | 49,066 | 187,912 |
+| validation, with `validation: true` | 854 | 4707 |
+| test | 836 | 4313 |
+
+Each image of the test is a query, and all the others are its gallery. The 18 test and 9 validation products with a single image are not scored. The paper does not say what is in its gallery, so its results cannot be compared directly. Choose your settings with `test: [{name: abo, validation: true}]`, and use the test products only for the final result.
+
+### VRIC
+
+Vehicles in real traffic cameras, often small, blurred or half hidden. 2811 training and 2811 test vehicles; 54,808 training, 2811 query and 2811 gallery images. [Paper](https://arxiv.org/abs/1809.09409)
+
+```text
+reid-data/vric/VRIC/
+    train_images/
+    probe_images/
+    gallery_images/
+    vric_train.txt
+    vric_probe.txt
+    vric_gallery.txt
+```
+
+If the folder is missing, the library downloads the archive (131 MB) from the authors' Google Drive. Each test vehicle has exactly one right answer in the gallery.
+
+There is no official validation set. To choose settings, hold out some of the training vehicles, with the option in both lists:
+
+```yaml
+data:
+  train: [{name: vric, validation: true}]
+  test: [{name: vric, validation: true}]
+```
+
+This trains on 2281 vehicles with 43,989 images, and tests on 530 others with 5427 query and 530 gallery images. The library refuses a config with the option only in `test`, because it would train on the queries.
+
+The dataset is for research only. It must not be used commercially or passed on, and its licence is that of [UA-DETRAC](https://arxiv.org/abs/1511.04136), from which the images come.
+
+### VeRi-CARLA
+
+600 training and 50 test vehicles from a simulator; 50,949 training, 424 query and 3823 gallery images. Unlike the others, it has no folder of its own:
+
+```text
+reid-data/
+    image_train/
+    image_query/
+    image_gallery/
+```
+
+File names are a time, a number and the vehicle, as in `20220710050044_3_44.jpg`. The project page calls the number a camera. As in torchreid, the library counts only two cameras for each date, one for even and one for odd numbers.
+
+### University-1652
+
+1652 buildings of 72 universities, seen by drone and satellite: 701 for training, 37,855 query images of 701 others, and 951 gallery images. [Paper](https://arxiv.org/abs/2002.12186)
+
+```text
+reid-data/university1652/University-Release/
+    train/
+    test/query_drone/
+    test/gallery_satellite/
+```
+
+The authors ask you to [request the dataset](https://github.com/layumi/University1652-Baseline/blob/master/Request.md). If the folder is missing, the library downloads the archive (8.6 GB) from their Google Drive.
 
 ## Person datasets
+
+### RandPerson
+
+8000 rendered people, 19 cameras in 11 scenes; 132,145 images. This is the subset that the authors trained on. [Paper](https://arxiv.org/abs/2006.12774)
+
+```text
+reid-data/randperson/randperson_subset/randperson_subset/
+```
+
+If the folder is missing, the library downloads the archive (1.4 GB) from the authors' Google Drive.
+
+The authors tested on other datasets, so there is no official test set. **This split is our own**:
+
+| | People | Images |
+|---|---|---|
+| training | 4000 | 66,015 |
+| validation, with `validation: true` | 2000 | 4132 query, 28,866 gallery |
+| test | 2000 | 4115 query, 29,017 gallery |
+
+Choose your settings with `test: [{name: randperson, validation: true}]`, and use the test people only for the final result. The [reference](api/datasets.md) says how the images are divided. The project has the Apache-2.0 licence.
 
 ### Market-1501
 
@@ -163,34 +266,6 @@ reid-data/ilids/i-LIDS_Pedestrian/Persons/
 ```
 
 [Evaluation](evaluation.md#splits) says how the splits are used.
-
-## Other objects
-
-### VeRi-CARLA
-
-600 training and 50 test vehicles from a simulator; 50,949 training, 424 query and 3823 gallery images. Unlike the others, it has no folder of its own:
-
-```text
-reid-data/
-    image_train/
-    image_query/
-    image_gallery/
-```
-
-File names are a time, a number and the vehicle, as in `20220710050044_3_44.jpg`. The project page calls the number a camera. As in torchreid, the library counts only two cameras for each date, one for even and one for odd numbers.
-
-### University-1652
-
-1652 buildings of 72 universities, seen by drone and satellite: 701 for training, 37,855 query images of 701 others, and 951 gallery images. [Paper](https://arxiv.org/abs/2002.12186)
-
-```text
-reid-data/university1652/University-Release/
-    train/
-    test/query_drone/
-    test/gallery_satellite/
-```
-
-The authors ask you to [request the dataset](https://github.com/layumi/University1652-Baseline/blob/master/Request.md). If the folder is missing, the library downloads the archive (8.6 GB) from their Google Drive.
 
 ## A dataset of your own
 

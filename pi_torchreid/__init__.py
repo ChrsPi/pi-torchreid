@@ -15,4 +15,4 @@ from pi_torchreid.registry import BACKBONES, DATASETS, HEADS, LOSSES, TRAINERS, 
 from pi_torchreid.training import Trainer, resume, train
 from pi_torchreid.types import BackboneOutput, Batch, EmbeddingSet, FeatureInfo, ReIDOutput
 
-__version__ = "1.4.0"
+__version__ = "2.0.0b1"

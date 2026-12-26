@@ -4,6 +4,7 @@ from collections import defaultdict
 import glob
 import gzip
 import json
+import lzma
 from pathlib import Path
 import random
 import re
@@ -108,6 +109,17 @@ def make_prid(root):
     touch(folder / "cam_b", *(f"person_{pid:04d}.png" for pid in range(1, 750)))
 
 
+def make_randperson(root):
+    names = [
+        f"{pid:06d}_s{scene:02d}_c{camera:02d}_f{7 * pid + frame:06d}.jpg"
+        for pid in (0, 99, 100, 199, 200, 205, 299, 300, 303, 399, 400, 7999)
+        for scene, camera in ((0, 0), (0, 1), (3, 1), (9, 0), (10, 0), (10, 3))
+        for frame in (24, 36)
+    ]
+    touch(root / "randperson" / "randperson_subset" / "randperson_subset", *names)
+    touch(root / "randperson" / "randperson_subset", "randperson_subset_point.txt")
+
+
 def make_sensereid(root):
     folder = root / "sensereid" / "SenseReID"
     touch(folder / "test_probe", *(f"{pid:05d}_{n}.jpg" for pid in (3, 8) for n in (0, 1)))
@@ -131,6 +143,32 @@ def make_veri_carla(root):
     ):
         names = (f"202207{date}0500{v:02d}_{f}_{v}.jpg" for date in dates for v in vehicles for f in (3, 4, 12))
         touch(root / f"image_{folder}", *names, "not-an-image.jpg")
+
+
+def make_abo(root):
+    parts = {"train": (0, 1, 1, 7), "val-target": (20, 20, 21, 21), "test-target": (30, 30, 30, 31, 31)}
+    rows = [
+        (part, pid, f"{i:02x}/{part[:2]}{i}.{'png' if i == 2 else 'jpg'}")
+        for part, ids in parts.items()
+        for i, pid in enumerate(ids)
+    ]
+    touch(root / "abo" / "images" / "small", *(path for _, _, path in rows))
+    lines = ["split_set,class_id,group_id,image_id,image_type,path,meta"]
+    lines += [f"{part},{pid},G,x,image,{path},B:main" for part, pid, path in rows]
+    lines += ["train,1,G,y,render,train/B/render/0/render_1.jpg,", "test-query,30,G,z,render,train/B/render_2.jpg,"]
+    (root / "abo" / "abo-mvr.csv.xz").write_bytes(lzma.compress("\r\n".join(lines).encode()))
+
+
+def make_vric(root):
+    for part, vehicles, frames in (
+        ("train", range(30, 37), (1, 2, 3)),
+        ("probe", (4, 9), (8,)),
+        ("gallery", (4, 9), (9,)),
+    ):
+        rows = [(f"MVI_20011_{pid:03d}_img{n:05d}.jpg", pid, 119 + n % 2) for pid in vehicles for n in frames]
+        touch(root / "vric" / "VRIC" / f"{part}_images", *(name for name, _, _ in rows))
+        lines = "".join(f"{name} {pid} {camera}\n" for name, pid, camera in rows)
+        (root / "vric" / "VRIC" / f"vric_{part}.txt").write_text(lines)
 
 
 def make_viper(root):
@@ -217,6 +255,8 @@ MAKERS = {name.removeprefix("make_"): make for name, make in list(globals().item
 
 # One use of each dataset, or more if options change the lists.
 CASES = [
+    ("abo", {}),
+    ("abo", {"validation": True}),
     ("market1501", {}),
     ("market1501", {"distractors": True}),
     ("msmt17", {}),
@@ -231,10 +271,14 @@ CASES = [
     *(("grid", {"split": split}) for split in (0, 9)),
     *(("ilids", {"split": split}) for split in (0, 4, 9)),
     *(("prid", {"split": split}) for split in (0, 9)),
+    ("randperson", {}),
+    ("randperson", {"validation": True}),
     ("sensereid", {}),
     ("university1652", {}),
     ("veri_carla", {}),
     *(("viper", {"split": split}) for split in (0, 1, 19)),
+    ("vric", {}),
+    ("vric", {"validation": True}),
 ]
 CASE_IDS = [f"{name}-{'-'.join(map(str, options.values()))}" for name, options in CASES]
 
@@ -278,7 +322,7 @@ def test_lists_and_splits_stay_the_same(tmp_path, case):
     """Otherwise results could no longer be compared with earlier ones, nor runs be resumed.
 
     The saved lists were compared with those of torchreid: the same images, individuals, cameras
-    and random splits. The exceptions are intended. SenseReID has no training images, CUHK-SYSU no
+    and random splits. ABO, RandPerson and VRIC are not in torchreid. The exceptions are intended. SenseReID has no training images, CUHK-SYSU no
     dummy query, and in University-1652 not every image has a camera of its own.
     """
     name, options = CASES[CASE_IDS.index(case)]
@@ -331,7 +375,7 @@ def test_train_and_test_share_no_pid(tmp_path, name, options):
 @pytest.mark.parametrize("name", MAKERS)
 def test_missing_dataset_says_what_goes_where(tmp_path, name):
     folder = {"prid": "prid2011", "veri_carla": "image_train"}.get(name, name)
-    with pytest.raises(FileNotFoundError, match=rf"(?s){folder}.* is expected in .*docs/datasets.md"):
+    with pytest.raises(FileNotFoundError, match=rf"(?s){folder}.* is expected in .*pi-torchreid/datasets.html"):
         build(name, tmp_path)
 
 
@@ -397,6 +441,51 @@ def test_ilids_with_other_images_is_an_error(tmp_path):
     touch(tmp_path / "ilids" / "i-LIDS_Pedestrian" / "Persons", "0001005.jpg")
     with pytest.raises(ValueError, match="476 images of 119 people, got 477 of 119"):
         build("ilids", tmp_path)
+
+
+def test_randperson_tunes_and_tests_on_different_people(tmp_path):
+    make_randperson(tmp_path)
+    test, validation = (build("randperson", tmp_path, validation=choice) for choice in (False, True))
+    assert test.train == validation.train
+    assert {pid for _, pid, _, _ in test.train} == {0, 99, 100, 199, 400}
+    assert {pid for _, pid, _, _ in validation.gallery} == {200, 205, 299}
+    assert {pid for _, pid, _, _ in test.gallery} == {300, 303, 399, 7999}
+    assert len({camid for _, _, camid, _ in test.gallery}) == 6
+    images = [item for item in relative(test.all_images(), tmp_path) if item[1] == 303]
+    assert [item for item in relative(test.query, tmp_path) if item[1] == 303] == [images[7]]  # 303 % 8
+    with pytest.raises(ValueError, match="validation must be true or false, got 'yes'"):
+        build("randperson", tmp_path, validation="yes")
+
+
+def test_vric_holds_out_training_vehicles(tmp_path):
+    make_vric(tmp_path)
+    all_items = build("vric", tmp_path).train
+    dataset = build("vric", tmp_path, validation=True)
+    assert {pid for _, pid, _, _ in dataset.train} == {31, 32, 33, 34, 36}
+    # Frames 1 and 3 are seen by one camera, and frame 2 by the other.
+    labels = [
+        [(Path(path).name[-6:-4], pid, camid) for path, pid, camid, _ in x] for x in (dataset.query, dataset.gallery)
+    ]
+    assert labels == [[("02", 30, 118), ("01", 35, 119), ("03", 35, 119)], [("03", 30, 119), ("02", 35, 118)]]
+    assert set(dataset.train) | set(dataset.query) | set(dataset.gallery) < set(all_items)
+
+    config = DataConfig(root=str(tmp_path), train=["vric"], test=[{"name": "vric", "validation": True}])
+    with pytest.raises(ValueError, match="quer"):  # the held-out vehicles would be trained on
+        check_test_images(load_training_data(config), load_test_datasets(config))
+
+
+@pytest.mark.parametrize(("name", "folder"), [("abo", "abo/images/small"), ("vric", "vric/VRIC/probe_images")])
+def test_missing_images_are_noticed_before_training(tmp_path, name, folder):
+    MAKERS[name](tmp_path)
+    (tmp_path / folder).rename(tmp_path / "elsewhere")
+    with pytest.raises(FileNotFoundError, match=rf"There is no .*{folder}\..* is expected in"):
+        build(name, tmp_path)
+
+
+def test_all_images_of_abo_include_every_part(tmp_path):
+    make_abo(tmp_path)
+    for validation in (False, True):
+        assert len(set(build("abo", tmp_path, validation=validation).all_images())) == 13
 
 
 def test_veri_carla_warns_once_and_ignores_other_files(tmp_path, caplog):
@@ -562,8 +651,8 @@ def test_nothing_is_asked_from_other_servers(tmp_path, monkeypatch):
 
     monkeypatch.setattr(socket.socket, "connect", refuse)
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
-    for name in sorted(MAKERS.keys() - {"university1652"}):
-        with pytest.raises(FileNotFoundError, match=r"(?s)is expected in.*docs/datasets\.md"):
+    for name in sorted(MAKERS.keys() - {"abo", "randperson", "university1652", "vric"}):  # they come with HTTPS
+        with pytest.raises(FileNotFoundError, match=r"(?s)is expected in.*pi-torchreid/datasets\.html"):
             build(name, tmp_path / "typo")
     assert not (tmp_path / "typo").exists()
 
@@ -619,6 +708,60 @@ def test_cuhk01_is_extracted_from_an_archive_put_there_by_hand(tmp_path):
     make_cuhk01(tmp_path / "source")
     pack(tmp_path / "source" / "cuhk01", tmp_path / "root" / "cuhk01" / "CUHK01.zip")
     assert len(build("cuhk01", tmp_path / "root").train) == 20
+
+
+def test_abo_is_downloaded_with_its_table(tmp_path, monkeypatch):
+    make_abo(tmp_path / "source")
+    requests = []
+
+    def send(url, path, quiet=None):
+        requests.append(url)
+        if url.endswith(".tar"):
+            with tarfile.open(path, "w") as file:
+                file.add(tmp_path / "source" / "abo" / "images", "images")
+        else:
+            table = (tmp_path / "source" / "abo" / "abo-mvr.csv.xz").read_bytes()
+            Path(path).write_bytes(table if len(requests) > 1 else table[:-9])
+
+    monkeypatch.setattr(gdown, "download", send)
+    with pytest.raises(FileNotFoundError, match="abo-mvr.csv.xz, and downloading it from https.*is expected in"):
+        build("abo", tmp_path / "root")
+    assert contents(tmp_path / "root") == ["abo"], "an incomplete table is not kept"
+    assert_same_lists("abo", tmp_path / "root", tmp_path / "source")
+    assert all(url.startswith("https://") for url in requests)
+    assert len(requests) == 3
+
+
+def test_a_query_of_abo_does_not_find_itself(tmp_path):
+    make_abo(tmp_path)
+    dataset = build("abo", tmp_path)
+    pids, camids = (torch.tensor([item[i] for item in dataset.query]) for i in (1, 2))
+    images = EmbeddingSet(torch.eye(5), pids, camids, torch.zeros(5, dtype=torch.long))
+    # A distance of 0 to itself, and else to the images of the other product.
+    distances = torch.where(pids[:, None] == pids, 3.0, 2.0).fill_diagonal_(0)
+    assert dataset.evaluate(images, images, lambda query, gallery: distances)["rank1"] == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "folder", "archive"),
+    [("randperson", "randperson", "randperson_subset.tar.gz"), ("vric", "vric/VRIC", "VRIC.zip")],
+)
+def test_first_use_downloads_and_extracts(tmp_path, monkeypatch, name, folder, archive):
+    """The archive of RandPerson has two folders inside each other, and that of VRIC none."""
+    MAKERS[name](tmp_path / "source")
+    pack(tmp_path / "source" / folder, tmp_path / archive)
+    urls = []
+
+    def send(url, path, quiet=None):
+        urls.append(url)
+        Path(path).write_bytes((tmp_path / archive).read_bytes())
+
+    monkeypatch.setattr(gdown, "download", send)
+    for _ in range(2):  # the second time, everything is there
+        assert_same_lists(name, tmp_path / "root", tmp_path / "source")
+    assert len(urls) == 1
+    assert urls[0].startswith("https://drive.google.com/")
+    assert (tmp_path / "root" / name / archive).is_file()
 
 
 @pytest.mark.parametrize("archive", ["Data.zip", "Data.tgz"])

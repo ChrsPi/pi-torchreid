@@ -1,6 +1,6 @@
 [project]
 name = "pi-torchreid"
-version = "1.4.0"
+dynamic = ["version"]
 description = "A PyTorch library for object re-identification, based on torchreid"
 readme = "README.md"
 license = "MIT"
@@ -61,7 +61,7 @@ pi-torchreid = "pi_torchreid.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/ChrsPi/pi-torchreid"
-Documentation = "https://github.com/ChrsPi/pi-torchreid/blob/main/docs/index.md"
+Documentation = "https://chrspi.github.io/pi-torchreid/"
 Repository = "https://github.com/ChrsPi/pi-torchreid"
 Changelog = "https://github.com/ChrsPi/pi-torchreid/blob/main/CHANGELOG.md"
 Issues = "https://github.com/ChrsPi/pi-torchreid/issues"
@@ -69,6 +69,9 @@ Issues = "https://github.com/ChrsPi/pi-torchreid/issues"
 [build-system]
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
+
+[tool.setuptools.dynamic]
+version = {attr = "pi_torchreid.__version__"}
 
 [tool.setuptools.packages.find]
 include = ["pi_torchreid*"]
