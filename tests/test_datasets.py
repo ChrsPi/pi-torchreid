@@ -370,7 +370,7 @@ def test_train_and_test_share_no_pid(tmp_path, name, options):
 @pytest.mark.parametrize("name", MAKERS)
 def test_missing_dataset_says_what_goes_where(tmp_path, name):
     folder = {"prid": "prid2011", "veri_carla": "image_train"}.get(name, name)
-    with pytest.raises(FileNotFoundError, match=rf"(?s){folder}.* is expected in .*docs/datasets.md"):
+    with pytest.raises(FileNotFoundError, match=rf"(?s){folder}.* is expected in .*pi-torchreid/datasets.html"):
         build(name, tmp_path)
 
 
@@ -616,7 +616,7 @@ def test_nothing_is_asked_from_other_servers(tmp_path, monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", refuse)
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
     for name in sorted(MAKERS.keys() - {"abo", "randperson", "university1652", "vric"}):  # they come with HTTPS
-        with pytest.raises(FileNotFoundError, match=r"(?s)is expected in.*docs/datasets\.md"):
+        with pytest.raises(FileNotFoundError, match=r"(?s)is expected in.*pi-torchreid/datasets\.html"):
             build(name, tmp_path / "typo")
     assert not (tmp_path / "typo").exists()
 

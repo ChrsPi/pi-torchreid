@@ -26,7 +26,7 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-GUIDE = "See https://github.com/ChrsPi/pi-torchreid/blob/main/docs/datasets.md for where to get it."
+GUIDE = "See https://chrspi.github.io/pi-torchreid/datasets.html for where to get it."
 
 # Random splits are those that torchreid made when it prepared a dataset in a run with its
 # default seed, for files in sorted order.

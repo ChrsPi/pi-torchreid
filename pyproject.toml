@@ -61,7 +61,7 @@ pi-torchreid = "pi_torchreid.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/ChrsPi/pi-torchreid"
-Documentation = "https://github.com/ChrsPi/pi-torchreid/blob/main/docs/index.md"
+Documentation = "https://chrspi.github.io/pi-torchreid/"
 Repository = "https://github.com/ChrsPi/pi-torchreid"
 Changelog = "https://github.com/ChrsPi/pi-torchreid/blob/main/CHANGELOG.md"
 Issues = "https://github.com/ChrsPi/pi-torchreid/issues"

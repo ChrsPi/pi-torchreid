@@ -11,7 +11,7 @@ It continues [Torchreid](https://github.com/KaiyangZhou/deep-person-reid) by Kai
 - **Your own parts.** A package of yours can add [backbones, heads, losses and datasets](docs/extending.md) without changing the library.
 - **Old weights still work.** [Converted Torchreid models](docs/coming-from-torchreid.md) give the same embeddings as before. Old configs and Python code do not work any more.
 
-**[Documentation](docs/index.md)** · [Getting started](docs/getting-started.md) · [Datasets](docs/datasets.md) · [Coming from Torchreid](docs/coming-from-torchreid.md) · [Changelog](CHANGELOG.md)
+**[Documentation](https://chrspi.github.io/pi-torchreid/)** · [Getting started](docs/getting-started.md) · [Datasets](docs/datasets.md) · [Coming from Torchreid](docs/coming-from-torchreid.md) · [Changelog](CHANGELOG.md)
 
 ## Install
 

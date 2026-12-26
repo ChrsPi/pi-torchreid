@@ -22,7 +22,7 @@ The library was rewritten, as described in the [design](docs/design/core-api.md)
 - **Faster training and evaluation:** images are normalised on the GPU, evaluation skips the classifiers, and scoring needs far less memory and no compiled extension.
 - **Transforms** of torchvision's v2 can be used by their names.
 - **The datasets Amazon Berkeley Objects (products), VRIC and VeRi-CARLA (vehicles) and RandPerson (rendered people).** Everybody can get them.
-- **New documentation** in [docs/](docs/index.md), which can also be built as a website. Tests run its examples.
+- **New documentation** with [a website](https://chrspi.github.io/pi-torchreid/). Tests run its examples.
 - **Tests** of the whole library, which run with the linter for every pull request, and type hints in the public API.
 
 ### Changed

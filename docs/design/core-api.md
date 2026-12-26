@@ -400,7 +400,7 @@ Each step is one reviewable change that keeps tests passing. Step 7 deleted torc
 | 7 | Move `FeatureExtractor`, tools and docs, with a documentation site for GitHub Pages; delete the old path | No yacs or old engine left; the site builds without warnings; full suite passes |
 | 8 | Add VRIC, Amazon Berkeley Objects and RandPerson; recipes tuned on the first two, including classic ResNet-50 and PCB; compare Apache backbones | Protocols and licences checked against their sources; settings chosen on validation data, never on the test; one command reproduces each result; accuracy and speed reported together; default backbone confirmed |
 | 9 | Cross-dataset results | Published as in step 8 |
-| 10 | Release 2.0.0 | A last check of the whole library, with whatever it brings up; licence of published weights settled; Docker image tried; documentation site live |
+| 10 | Release 2.0.0 | A last check of the whole library, with whatever it brings up; licence of published weights settled; Docker image tried |
 
 CLIP-ReID and an FM-ReID-style head follow, as examples of adding methods.
 
